@@ -61,24 +61,24 @@ def main():
         validate_profile(old,old,False)
         key=folder/"asc.p8";key.write_text(os.environ["ASC_KEY"].replace("\\n","\n"));key.chmod(0o600)
         a=Apple(jwt(key))
-        bundles=a.all("/v1/bundleIds",{"limit":"50"})
+        bundles=a.all("/v1/bundleIds",{})
         rows=[r for r in bundles if r["attributes"]["identifier"]==BUNDLE]
         assert len(rows)==1,"Exact bundle identifier not unique"
         bundle=rows[0]["id"]
-        certificates=a.all("/v1/certificates",{"limit":"50"})
+        certificates=a.all("/v1/certificates",{})
         wanted=set(old["DeveloperCertificates"])
         matching=[c for c in certificates if c["attributes"].get("certificateContent") and base64.b64decode(c["attributes"]["certificateContent"]) in wanted and c["attributes"].get("activated",True) and c["attributes"].get("certificateType") in ("DISTRIBUTION","IOS_DISTRIBUTION")]
         assert len(matching)==1,"Existing distribution certificate was not uniquely matched"
         cert=matching[0]["id"]
-        caps=a.all("/v1/bundleIds/"+bundle+"/bundleIdCapabilities",{"limit":"200"})
+        caps=a.all("/v1/bundleIds/"+bundle+"/bundleIdCapabilities",{})
         enabled=any(r["attributes"].get("capabilityType")=="PUSH_NOTIFICATIONS" for r in caps)
         if not enabled and args.enable_and_create:
             a.call("/v1/bundleIdCapabilities",body={"data":{"type":"bundleIdCapabilities","attributes":{"capabilityType":"PUSH_NOTIFICATIONS"},"relationships":{"bundleId":{"data":{"type":"bundleIds","id":bundle}}}}})
-            caps=a.all("/v1/bundleIds/"+bundle+"/bundleIdCapabilities",{"limit":"200"})
+            caps=a.all("/v1/bundleIds/"+bundle+"/bundleIdCapabilities",{})
             enabled=any(r["attributes"].get("capabilityType")=="PUSH_NOTIFICATIONS" for r in caps)
         assert enabled,"Push Notifications capability not enabled"
         print("Push Notifications capability verified on exact Ravnsouth bundle ID.")
-        profiles=a.all("/v1/bundleIds/"+bundle+"/profiles",{"limit":"50"})
+        profiles=a.all("/v1/bundleIds/"+bundle+"/profiles",{})
         profiles=[r for r in profiles if r["attributes"].get("name")==PROFILE_NAME]
         assert len(profiles)<=1,"Duplicate named profiles; stop for manual review"
         if not profiles and args.enable_and_create:
