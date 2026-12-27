@@ -1,0 +1,72 @@
+name: Ravnsouth build 21 native notification permission simulation — no upload
+on:
+  push:
+    branches: [ios/build21-native-permission-test]
+    paths: ['.github/workflows/ios-build21-native-permission-test.yml']
+permissions:
+  contents: read
+jobs:
+  permission:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Build the exact build 21 native source on a fresh iPhone simulator
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          . .venv/bin/activate
+          pip install Pillow==13.0.0
+          npm ci
+          python stage-web.py
+          npx cap add ios --packagemanager SPM
+          python prepare-store-billing.py
+          npx cap sync ios
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k in sorted(d,reverse=True) for x in d[k] if x.get("isAvailable") and x["name"].startswith("iPhone")))')
+          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/ravn-sim-build" CODE_SIGNING_ALLOWED=NO build
+          APP="$RUNNER_TEMP/ravn-sim-build/Build/Products/Debug-iphonesimulator/App.app"
+          test -d "$APP"
+          test "$( /usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$APP/Info.plist")" = "21"
+          xcrun simctl uninstall "$DEVICE" com.ravnsouth.repbook || true
+          xcrun simctl install "$DEVICE" "$APP"
+      - name: Launch clean app and verify native Apple notification prompt visually using OCR
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/ravn-ocr.swift" <<'SWIFT'
+          import Foundation
+          import Vision
+          import ImageIO
+          let url = URL(fileURLWithPath: CommandLine.arguments[1])
+          guard let src = CGImageSourceCreateWithURL(url as CFURL,nil), let img = CGImageSourceCreateImageAtIndex(src,0,nil) else { fatalError("Cannot open screenshot") }
+          let r = VNRecognizeTextRequest()
+          r.recognitionLevel = .accurate
+          try VNImageRequestHandler(cgImage:img,options:[:]).perform([r])
+          print((r.results ?? []).compactMap{$0.topCandidates(1).first?.string}.joined(separator:"\n"))
+          SWIFT
+          xcrun swiftc "$RUNNER_TEMP/ravn-ocr.swift" -o "$RUNNER_TEMP/ravn-ocr"
+          xcrun simctl launch "$DEVICE" com.ravnsouth.repbook
+          for attempt in 1 2 3 4 5 6; do
+            sleep 5
+            xcrun simctl io "$DEVICE" screenshot "$RUNNER_TEMP/ravn-prompt.png"
+            "$RUNNER_TEMP/ravn-ocr" "$RUNNER_TEMP/ravn-prompt.png" > "$RUNNER_TEMP/ravn-prompt.txt"
+            if grep -Eiq 'send (you )?notifications|would like to send' "$RUNNER_TEMP/ravn-prompt.txt" && grep -Eiq "allow" "$RUNNER_TEMP/ravn-prompt.txt"; then
+              echo "PASS: Apple system notification authorization prompt visible on a clean build 21 simulator."
+              exit 0
+            fi
+          done
+          echo "FAIL: no recognizable Apple notification permission prompt after 30 seconds."
+          cat "$RUNNER_TEMP/ravn-prompt.txt"
+          exit 1
+      - name: Tear down the simulator
+        if: always()
+        run: |
+          if [ -n "${DEVICE:-}" ]; then xcrun simctl shutdown "$DEVICE" || true; fi
