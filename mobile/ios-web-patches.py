@@ -117,3 +117,6 @@ subprocess.run([sys.executable,str(base/"central-bell-overlay.py")],check=True)
 
 # Prototype iOS-only ActivityKit and background refresh overlay.
 subprocess.run([sys.executable,str(base/"native-features/overlay.py")],check=True)
+
+# Present activity only on the existing section counters.
+subprocess.run([sys.executable,str(base/"section-counters-overlay.py")],check=True)
