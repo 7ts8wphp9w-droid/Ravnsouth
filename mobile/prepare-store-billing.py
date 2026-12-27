@@ -14,13 +14,13 @@ def replace(path,old,new,count=1):
 # Apply the iOS UI, auth, billing and notification overlay, with strict assertions.
 import subprocess, sys
 subprocess.run([sys.executable,str(base/'ios-web-patches.py')],check=True)
-replace('ios/App/App.xcodeproj/project.pbxproj','CURRENT_PROJECT_VERSION = 1;','CURRENT_PROJECT_VERSION = 22;',2)
+replace('ios/App/App.xcodeproj/project.pbxproj','CURRENT_PROJECT_VERSION = 1;','CURRENT_PROJECT_VERSION = 23;',2)
 replace('ios/App/App.xcodeproj/project.pbxproj','MARKETING_VERSION = 1.0;','MARKETING_VERSION = 1.0.9;',2)
 # Sign the app with the production APNs entitlement (distribution profile verified in CI).
 project=base/'ios/App/App.xcodeproj/project.pbxproj'
 text=project.read_text()
-assert text.count('CURRENT_PROJECT_VERSION = 22;')==2
-text=text.replace('CURRENT_PROJECT_VERSION = 22;','CODE_SIGN_ENTITLEMENTS = App/App.entitlements;\n\t\t\t\tCURRENT_PROJECT_VERSION = 22;')
+assert text.count('CURRENT_PROJECT_VERSION = 23;')==2
+text=text.replace('CURRENT_PROJECT_VERSION = 23;','CODE_SIGN_ENTITLEMENTS = App/App.entitlements;\n\t\t\t\tCURRENT_PROJECT_VERSION = 23;')
 project.write_text(text)
 entitlements=base/'ios/App/App/App.entitlements'
 entitlements.write_bytes(plistlib.dumps({'aps-environment':'production'}))
@@ -89,5 +89,5 @@ s=story.read_text()
 s,n=re.subn(r'customClass="CAPBridgeViewController"(?: customModule="Capacitor")?', 'customClass="RavnBillingViewController" customModule="App" customModuleProvider="target"',s)
 assert n==1,s
 story.write_text(s)
-assert 'CURRENT_PROJECT_VERSION = 22;' in (base/'ios/App/App.xcodeproj/project.pbxproj').read_text()
+assert 'CURRENT_PROJECT_VERSION = 23;' in (base/'ios/App/App.xcodeproj/project.pbxproj').read_text()
 

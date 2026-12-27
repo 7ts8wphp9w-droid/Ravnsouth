@@ -114,3 +114,6 @@ replace('vault-social.3ef5f6b6.js',"     await community.client.auth.signOut({sc
 # Extend the existing bell; no extra navigation or notification permission UI.
 import subprocess,sys
 subprocess.run([sys.executable,str(base/"central-bell-overlay.py")],check=True)
+
+# Prototype iOS-only ActivityKit and background refresh overlay.
+subprocess.run([sys.executable,str(base/"native-features/overlay.py")],check=True)

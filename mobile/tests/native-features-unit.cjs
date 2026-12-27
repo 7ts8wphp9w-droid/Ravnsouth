@@ -1,0 +1,16 @@
+const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
+const code=fs.readFileSync('native-features/ravn-native-features.js','utf8');
+const owner='11111111-1111-1111-1111-111111111111',other='22222222-2222-2222-2222-222222222222',id='33333333-3333-3333-3333-333333333333';
+let member=owner,session=owner,platform='ios',active=[],enabled=true,bgConfigured=false,bgEnabled=true,calls=[],handlers={};
+const plugin={
+ liveStatus:async()=>({supported:true,enabled,activities:active}),
+ refreshStatus:async()=>({available:bgEnabled,configured:bgConfigured,expiresAt:Date.now()+2*86400000}),
+ configureRefresh:async()=>{calls.push('configure');bgConfigured=true;return {configured:true}},
+ startLive:async opts=>{calls.push('start:'+opts.kind);active=[{kind:opts.kind,reference:opts.reference,endsAt:opts.end}]},
+ endLive:async opts=>{calls.push('end:'+opts.kind);active=[]},
+ updateLive:async opts=>{calls.push('update:'+opts.kind);active[0].endsAt=opts.end},
+ clear:async()=>{calls.push('clear');active=[];bgConfigured=false}
+};
+const ctx=vm.createContext({window:{Capacitor:{getPlatform:()=>platform,Plugins:{RavnNativeFeatures:plugin}},addEventListener(){}},document:{addEventListener:(name,fn)=>handlers[name]=fn,querySelectorAll:()=>[],querySelector:()=>null},setTimeout,clearTimeout,community:{identity:()=>member,client:{auth:{getSession:async()=>({data:{session:{user:{id:session}}}})},rpc:async name=>{calls.push(name);return {data:{token:'a'.repeat(64),expires_at:new Date(Date.now()+7*86400000).toISOString()}}}}}});
+const click=async(kind,reference,end=0)=>handlers.click({target:{closest:()=>({disabled:false,dataset:{ravnLiveKind:kind,ravnLiveRef:reference,ravnLiveEnd:String(end)}})}});
+(async()=>{vm.runInContext(code,ctx);const n=ctx.window.ravnNativeFeatures;assert.match(n.trainingButton('test',0),/hidden/);await n.sync();assert.match(n.trainingButton('test',0),/Start training timer/);assert(!n.trainingButton('test',0).includes('hidden'));assert(calls.includes('configure'));await click('training','test|0');assert.match(n.trainingButton('test',0),/Stop training timer/);await click('training','test|0');assert(calls.includes('end:training'));const end=Date.now()+3600000,challenge={challenge_id:id,creator_id:owner,challenger_id:other,reply_deadline:new Date(end).toISOString()};assert.match(n.arenaButton(challenge),/Track on Lock Screen/);assert.equal(n.arenaButton({...challenge,creator_id:other}), '');assert.match(n.arenaButton({...challenge,reply_deadline:new Date(Date.now()+9*3600000).toISOString()}),/final 8 hours/);await click('arena',id,end);await n.syncArena([{...challenge,reply_deadline:new Date(end+10000).toISOString()}]);assert(calls.includes('update:arena'));await n.syncArena([{...challenge,resolved_at:new Date().toISOString()}]);assert(calls.includes('end:arena'));await n.clear();assert(calls.includes('ravn_background_revoke'));member=other;await n.sync();const count=calls.length;await click('training','test|1');assert.equal(calls.length,count);platform='web';assert.equal(n.trainingButton('test',0),'');console.log('PASS: owner binding, grant issue/revoke, explicit timer start/stop, Arena participant/deadline and update/end, non-iOS isolation.');})().catch(e=>{console.error(e);process.exit(1)});

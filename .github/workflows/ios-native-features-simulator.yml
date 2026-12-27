@@ -1,0 +1,62 @@
+name: Ravnsouth native iOS features — simulator only
+on:
+  push:
+    branches: [ios/live-activities-background-prototype]
+    paths: ['mobile/**', '.github/workflows/ios-native-features-simulator.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ravnsouth-ios-native-features-simulator
+  cancel-in-progress: true
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Assemble iOS only and regression test
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          . .venv/bin/activate
+          pip install Pillow==13.0.0
+          npm ci
+          python stage-web.py
+          npx cap add ios --packagemanager SPM
+          python prepare-store-billing.py
+          for script in www/*.js; do node --check "$script"; done
+          node tests/ios-unit.cjs
+          node tests/central-bell-unit.cjs
+          node tests/native-features-unit.cjs
+          npx cap sync ios
+          cmp www/ravn-native-features.js ios/App/App/public/ravn-native-features.js
+          test ! -d android
+          gem install xcodeproj -v 1.27.0 --no-document
+          python native-features/prepare.py
+      - name: Compile host app and native Live Activity extension
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/native-features" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/xcode.log" 2>&1 || { tail -120 "$RUNNER_TEMP/xcode.log"; exit 1; }
+          A="$RUNNER_TEMP/native-features/Build/Products/Debug-iphonesimulator/App.app"
+          W="$A/PlugIns/RavnsouthLiveActivities.appex"
+          test -d "$W"
+          test -f "$W/RavnsouthLiveActivities"
+          python3 - "$A" "$W" <<'PY'
+          import pathlib,plistlib,sys
+          app,widget=[plistlib.loads((pathlib.Path(x)/'Info.plist').read_bytes()) for x in sys.argv[1:]]
+          assert app['NSSupportsLiveActivities'] is True
+          assert 'fetch' in app['UIBackgroundModes']
+          assert 'com.ravnsouth.repbook.refresh' in app['BGTaskSchedulerPermittedIdentifiers']
+          for key in ['NSCameraUsageDescription','NSMicrophoneUsageDescription','NSPhotoLibraryUsageDescription']:
+              assert app[key]
+          assert app['CFBundleVersion']==widget['CFBundleVersion']=='23'
+          assert widget['NSExtension']['NSExtensionPointIdentifier']=='com.apple.widgetkit-extension'
+          print('Verified embedded native Live Activity widget, background task declaration, and media permission descriptions. Simulator only; no signing or upload.')
+          PY
