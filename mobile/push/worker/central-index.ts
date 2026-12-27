@@ -7,15 +7,48 @@ const te=new TextEncoder();
 function reply(status:number,body:Record<string,unknown>){return Response.json(body,{status,headers:{"Cache-Control":"no-store"}})}
 function b64url(bytes:Uint8Array){let s="";for(const b of bytes)s+=String.fromCharCode(b);return btoa(s).replaceAll("+","-").replaceAll("/","_").replaceAll("=","")}
 function json64(v:unknown){return b64url(te.encode(JSON.stringify(v)))}
+class CredentialError extends Error {
+  readonly code:string;
+  constructor(code:string){super(code);this.code=code}
+}
+function unquote(value:string){
+  let s=value.trim().replace(/^\uFEFF/,"");
+  if(s.startsWith('"')&&s.endsWith('"')){
+    try{const parsed=JSON.parse(s);if(typeof parsed==="string")s=parsed}catch{/* not JSON */}
+  }else if(s.startsWith("'")&&s.endsWith("'"))s=s.slice(1,-1);
+  return s.replace(/\\r\\n|\\n|\\r/g,"\n").trim();
+}
+function decodeKey(value:string){
+  const compact=(s:string)=>s.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g,"");
+  function decode(s:string){
+    try{return Uint8Array.from(atob(compact(s)),c=>c.charCodeAt(0))}
+    catch{throw new CredentialError("key_encoding_invalid")}
+  }
+  const normalized=unquote(value);
+  let bytes=decode(normalized);
+  // Some secret managers accept the entire PEM as base64 rather than its multiline text.
+  const decodedText=new TextDecoder().decode(bytes);
+  if(decodedText.trim().startsWith("-----BEGIN PRIVATE KEY-----"))bytes=decode(decodedText);
+  return bytes;
+}
 async function makeProviderJWT(){
-  const kid=Deno.env.get("RAVN_APNS_KEY_ID")?.trim(), raw=Deno.env.get("RAVN_APNS_PRIVATE_KEY")?.replaceAll("\\n","\n").trim();
-  if(!kid||!raw||!/^[A-Z0-9]{10}$/.test(kid))return null;
-  const encoded=raw.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g,"");
-  const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
-  const key=await crypto.subtle.importKey("pkcs8",bytes,{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);
+  const rawID=unquote(Deno.env.get("RAVN_APNS_KEY_ID")||"").toUpperCase();
+  // Accept only an exact Apple identifier or the unambiguous downloaded filename/label.
+  const kid=rawID.match(/^AUTHKEY_([A-Z0-9]{10})\.(?:P8|TXT)(?:\.TXT)?$/)?.[1]||
+    rawID.match(/^(?:KEY\s*ID|RAVN_APNS_KEY_ID)\s*[:=]\s*([A-Z0-9]{10})$/)?.[1]||rawID;
+  const raw=Deno.env.get("RAVN_APNS_PRIVATE_KEY")||"";
+  if(!kid)throw new CredentialError("key_id_missing");
+  if(!raw.trim())throw new CredentialError("private_key_missing");
+  if(!/^[A-Z0-9]{10}$/.test(kid))throw new CredentialError("key_id_format_invalid");
+  const bytes=decodeKey(raw);
+  let key:CryptoKey;
+  try{key=await crypto.subtle.importKey("pkcs8",bytes,{name:"ECDSA",namedCurve:"P-256"},false,["sign"])}
+  catch{throw new CredentialError("private_key_import_failed")}
   const token=json64({alg:"ES256",kid})+"."+json64({iss:team,iat:Math.floor(Date.now()/1000)});
-  const sig=new Uint8Array(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},key,te.encode(token)));
-  if(sig.length!==64)throw Error("Invalid provider signature");
+  let sig:Uint8Array;
+  try{sig=new Uint8Array(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},key,te.encode(token)))}
+  catch{throw new CredentialError("provider_signature_failed")}
+  if(sig.length!==64)throw new CredentialError("provider_signature_format");
   return token+"."+b64url(sig);
 }
 let cached:{jwt:string;until:number}|null=null;
@@ -61,12 +94,12 @@ Deno.serve(async req=>{
   if(req.method!=="POST")return reply(405,{ok:false});
   const ts=req.headers.get("x-ravn-ts")||"", signature=req.headers.get("x-ravn-signature")||"";
   if(!/^\d{10}$/.test(ts)||!/^[0-9a-f]{64}$/.test(signature)||Math.abs(Date.now()/1000-Number(ts))>120)return reply(403,{ok:false});
-  let token:string|null=null;try{token=await providerJWT()}catch{/* malformed or missing secret */}
+  let token:string|null=null;let readiness="provider_unknown";try{token=await providerJWT()}catch(e){if(e instanceof CredentialError)readiness=e.code}
   let jobs:Job[];
   try{
     jobs=await rpc("ravn_ios_push_claim",{p_ts:Number(ts),p_signature:signature,p_ready:!!token});
   }catch{return reply(403,{ok:false})}
-  if(!token)return reply(503,{ok:false,ready:false});
+  if(!token)return reply(503,{ok:false,ready:false,reason:readiness});
   let accepted=0,other=0;
   for(let i=0;i<jobs.length;i+=5){
     await Promise.all(jobs.slice(i,i+5).map(async job=>{
