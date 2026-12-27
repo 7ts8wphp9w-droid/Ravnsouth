@@ -12,7 +12,7 @@ insert into ravn_push_private.config(singleton,mode,worker_secret)
 values(true,'test',extensions.gen_random_bytes(32));
 create table ravn_push_private.devices (
   id uuid primary key default gen_random_uuid(),
-  token text unique not null check(token ~ '^[0-9a-f]{32,512}$' and length(token)%2=0),
+  token text unique not null check(token ~ '^[0-9a-f]+$' and length(token) between 32 and 512 and length(token)%2=0),
   user_id uuid not null references auth.users(id) on delete cascade,
   session_id uuid not null,
   binding_id uuid not null default gen_random_uuid(),
@@ -56,7 +56,7 @@ begin
     where s.id=sid and s.user_id=uid and (s.not_after is null or s.not_after>now())
       and u.email_confirmed_at is not null
   ) then raise exception 'Active verified session required' using errcode='42501'; end if;
-  if p_token is null or p_token !~ '^[0-9a-f]{32,512}$' or length(p_token)%2<>0 then
+  if p_token is null or p_token !~ '^[0-9a-f]+$' or length(p_token) not between 32 and 512 or length(p_token)%2<>0 then
     raise exception 'Invalid device token' using errcode='22023';
   end if;
   -- The device is bound only to this authenticated session. Never accept a client user id.
