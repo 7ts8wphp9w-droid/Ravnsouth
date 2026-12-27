@@ -2,6 +2,7 @@ import StoreKit
 import Capacitor
 import Foundation
 import UIKit
+import WebKit
 
 // Leave the server's sandbox and production readiness flags disabled until
 // provider credentials, notification delivery and membership activation pass testing.
@@ -173,5 +174,28 @@ class RavnBillingViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(RavnStoreBillingPlugin())
         bridge?.registerPluginInstance(RavnNotificationsPlugin())
+    }
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        // Keep the entire web surface within the native safe-area guide.
+        if let web = webView, view === web {
+            let container = UIView()
+            container.backgroundColor = UIColor(red: 13.0/255.0, green: 10.0/255.0, blue: 16.0/255.0, alpha: 1)
+            view = container
+            web.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(web)
+            web.scrollView.contentInsetAdjustmentBehavior = .never
+            let safe = container.safeAreaLayoutGuide
+            NSLayoutConstraint.activate([
+                web.topAnchor.constraint(equalTo: safe.topAnchor),
+                web.bottomAnchor.constraint(equalTo: safe.bottomAnchor),
+                web.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
+                web.trailingAnchor.constraint(equalTo: safe.trailingAnchor)
+            ])
+        }
+    }
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        RavnNotificationsPlugin.requestSystemPermissionIfNeeded()
     }
 }

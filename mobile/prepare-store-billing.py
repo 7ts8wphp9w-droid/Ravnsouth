@@ -14,8 +14,8 @@ def replace(path,old,new,count=1):
 # Apply the iOS UI, auth, billing and notification overlay, with strict assertions.
 import subprocess, sys
 subprocess.run([sys.executable,str(base/'ios-web-patches.py')],check=True)
-replace('ios/App/App.xcodeproj/project.pbxproj','CURRENT_PROJECT_VERSION = 1;','CURRENT_PROJECT_VERSION = 17;',2)
-replace('ios/App/App.xcodeproj/project.pbxproj','MARKETING_VERSION = 1.0;','MARKETING_VERSION = 1.0.8;',2)
+replace('ios/App/App.xcodeproj/project.pbxproj','CURRENT_PROJECT_VERSION = 1;','CURRENT_PROJECT_VERSION = 18;',2)
+replace('ios/App/App.xcodeproj/project.pbxproj','MARKETING_VERSION = 1.0;','MARKETING_VERSION = 1.0.9;',2)
 p=base/'ios/App/App/Info.plist'
 data=plistlib.loads(p.read_bytes())
 data.update(NSCameraUsageDescription="Take photos or record videos to share in Repbook when you choose to use the camera.",NSMicrophoneUsageDescription="Record sound with videos you choose to share in Repbook.",NSPhotoLibraryUsageDescription="Choose your profile photo and the photos or videos you want to share in Repbook.")
@@ -36,7 +36,14 @@ for p in list((ios/'Splash.imageset').glob('*.png')):
 
 # Separate iOS build: no Android project creation or upload.
 app=base/'ios/App/App'
-with (app/'AppDelegate.swift').open('a') as f:
+# Request the native system permission on activation independently of the web bridge.
+delegate=app/'AppDelegate.swift'
+source=delegate.read_text()
+import re
+source,n=re.subn(r'(func applicationDidBecomeActive\(_ application: UIApplication\)\s*\{)',r'\1\n        RavnNotificationsPlugin.requestSystemPermissionIfNeeded()',source)
+assert n==1, 'Expected one native activation hook'
+delegate.write_text(source)
+with delegate.open('a') as f:
     f.write('\n'+(base/'store-billing/RavnStoreBilling.swift').read_text())
     f.write('\n'+(base/'store-billing/RavnNotifications.swift').read_text())
 story=app/'Base.lproj/Main.storyboard'
@@ -45,4 +52,4 @@ s=story.read_text()
 s,n=re.subn(r'customClass="CAPBridgeViewController"(?: customModule="Capacitor")?', 'customClass="RavnBillingViewController" customModule="App" customModuleProvider="target"',s)
 assert n==1,s
 story.write_text(s)
-assert 'CURRENT_PROJECT_VERSION = 17;' in (base/'ios/App/App.xcodeproj/project.pbxproj').read_text()
+assert 'CURRENT_PROJECT_VERSION = 18;' in (base/'ios/App/App.xcodeproj/project.pbxproj').read_text()

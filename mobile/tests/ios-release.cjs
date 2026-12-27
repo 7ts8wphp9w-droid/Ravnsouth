@@ -8,7 +8,7 @@ const mock=String.raw`
 let account=null; const listeners=[];
 const user={id:'12345678-1234-4123-8123-123456789abc',user_metadata:{age_16_plus_declared:true,display_name:'Regression Member'}};
 const profile={id:user.id,display_name:'Regression Member',discoverable:true};
-window.testCalls={purchase:[],restore:0,profileWrites:0,auth:0,settings:0,permission:0,prepare:0,statusReads:0,snapshotReads:0,hiddenClaims:0,loginClaims:0,signOut:0};
+window.testCalls={purchase:[],restore:0,profileWrites:0,auth:0,settings:0,permission:0,prepare:0,deviceAlerts:0,statusReads:0,snapshotReads:0,hiddenClaims:0,loginClaims:0,signOut:0};
 window.testFlags={ready:true,permission:'prompt',nativeManaged:false,payment:'cancelled',callback:true};
 const ok=data=>({data,error:null});
 const session=()=>account?{user:account,access_token:'fake-test-session-token'}:null;
@@ -53,7 +53,7 @@ window.Capacitor={Plugins:{
  RavnNotifications:{
   status:async()=>({permission:testFlags.permission}),
   requestPermission:async()=>{testCalls.permission++;testFlags.permission='granted';return {permission:'granted'}},
-  openSettings:async()=>{testCalls.settings++},alert:async()=>{}
+  openSettings:async()=>{testCalls.settings++},alert:async()=>{testCalls.deviceAlerts++}
  }
 }};
 })();
@@ -165,18 +165,18 @@ const server=http.createServer((req,res)=>{
   await page.locator('[data-member-payment=status]').click();
   await page.waitForFunction(()=>document.querySelector('[data-member-payment=restore]').disabled);
   assert.equal(await page.locator('[data-member-payment=purchase]:disabled').count(),5);
-  // General notification controls: permission, preference, denial, system settings.
+  // Account settings has no notification preference UI. Only the OS owns it.
   await page.evaluate(()=>navto('/settings'));
-  await page.locator('[data-device-toggle]').click();
-  await page.waitForFunction(()=>document.querySelector('[data-device-toggle]').textContent==='Turn off device alerts');
-  assert.equal(await page.evaluate(()=>testCalls.permission),1);
-  await page.locator('[data-device-toggle]').click();
-  await page.waitForFunction(()=>document.querySelector('[data-device-toggle]').textContent==='Allow device alerts');
-  await page.evaluate(async()=>{testFlags.permission='denied';await iosNotifications.refresh()});
-  assert.equal(await page.locator('[data-device-toggle]').isDisabled(),true);
-  await page.locator('[data-ios-notification-settings]').click();
-  await page.waitForFunction(()=>testCalls.settings===1);
-  assert.match(await page.locator('main').innerText(),/1\.0\.8/);
+  assert.doesNotMatch(await page.locator('main').innerText(),/Notifications|Open iOS Settings|Change notification permission/);
+  assert.equal(await page.locator('[data-device-toggle],[data-ios-notification-settings]').count(),0);
+  await page.evaluate(async()=>{testFlags.permission='granted';await iosNotifications.refresh()});
+  assert.equal(await page.evaluate(()=>iosNotifications.alert()),true);
+  assert.equal(await page.evaluate(()=>testCalls.deviceAlerts),1);
+  await page.evaluate(()=>{testFlags.permission='denied'});
+  assert.equal(await page.evaluate(()=>iosNotifications.alert()),false);
+  assert.equal(await page.evaluate(()=>testCalls.deviceAlerts),1);
+  assert.equal(await page.evaluate(()=>testCalls.permission),0);
+  assert.match(await page.locator('main').innerText(),/1\.0\.9/);
   const header=await page.locator('.topbar').boundingBox();assert.ok(header.y>=59);
   for(const width of [320,390,430,834]){
     await page.setViewportSize({width,height:844});
@@ -257,6 +257,6 @@ const server=http.createServer((req,res)=>{
   assert.equal(await page.evaluate(()=>testCalls.profileWrites),0);
   console.log('PASS: iOS pull-to-refresh gesture, one read-only reload, no auth replay, awards, purchases, restore or writes; scroll, horizontal swipe, small pull, drafts, coach chat and connection failure protected.');
   assert.equal(errors.length,0,errors.join('; '));
-  console.log('PASS: mocked existing-member login + duplicate event, data preservation, Journal route, both coach back links, all five StoreKit product mappings, Premium display, pending/restore/unavailable purchases, permission denial/toggle/settings, safe-area and responsive widths, web 1.0.8.');
+  console.log('PASS: mocked existing-member login + duplicate event, data preservation, Journal route, both coach back links, all five StoreKit product mappings, Premium display, pending/restore/unavailable purchases, OS permission and no in-app device settings, safe-area and responsive widths, iOS 1.0.9 (web snapshot 1.0.8).');
  }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);server.close();process.exit(1)});

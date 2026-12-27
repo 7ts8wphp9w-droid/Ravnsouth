@@ -48,3 +48,7 @@ gates (including sandbox purchase/restore, entitlement, production readiness and
 private Apple/Monzo settlement verification) remain mandatory. No App Review
 selection/submission; no Android, live website, schema, auth/payment configuration
 or customer-data changes.
+
+## 1.0.9 build 18 — native notification settings and status-bar feedback
+
+Based only on iOS 1.0.8 build 17. The exact website snapshot, existing credentials, local origin, StoreKit and payment behavior remain unchanged. Remove device-notification preferences from Account Settings and the Repbook bell dialog; the bell still lists activity. Native application activation/appearance requests Apple authorization once when not determined, independent of the web bridge; subsequent enable/disable belongs exclusively to Apple Settings. Local activity reads the current OS permission and never depends on per-member opt-in. The WKWebView itself is constrained to the native safe-area guide. Physical iPhone test remains mandatory: upgrade, deny/allow, Settings → Apps → Ravnsouth → Notifications, banner/sound changes, new Repbook/Wings activity while the app is running, scrolling and back button, keyboard and rotation. This does **not** implement background remote APNs delivery — that requires a push-enabled provisioning profile, device-token registration and authenticated server delivery. No public App Review submission; no Android, live website, backend or account changes. TestFlight only.

@@ -48,22 +48,28 @@ replace('member-entrance.js',"If your email is registered, check your inbox for 
 replace('live-community.js',"const overview=await result(client.rpc('ravn_owner_overview'));","const overview=await result(client.rpc('ravn_owner_overview')).catch(()=>null);")
 replace('live-community.js',"const receipt=await result(client.rpc('arena_claim_login_badge'));","const receipt=await result(client.rpc('arena_claim_login_badge')).catch(()=>null);")
 
-# Add general notification preferences to account settings and reuse the bell controls.
-replace('app.js',"""+' <button class="btn-outline" data-logout>Log out</button>') + `<div style="margin:28px""","""+' <button class="btn-outline" data-logout>Log out</button>') + iosNotifications.panel() + `<div style="margin:28px""")
+# Notification permission is native-only. The bell remains an activity list.
 replace('vault-social.3ef5f6b6.js',"try{return window.Notification?.permission==='granted'&&localStorage.getItem(deviceKey())==='on'}catch{return false}","return window.iosNotifications.enabled();")
 replace('vault-social.3ef5f6b6.js',"function deviceControls(dialog){","function browserDeviceControls(dialog){")
-replace('vault-social.3ef5f6b6.js'," deviceControls(alertsDialog);"," window.iosNotifications.mount(alertsDialog);")
+replace('vault-social.3ef5f6b6.js','<h2>Notifications</h2><p role="status" data-device-status></p><button type="button" class="btn-outline" data-device-toggle hidden></button>', '<h2>Notifications</h2>')
+replace('vault-social.3ef5f6b6.js',""" const test=document.createElement('button');
+ test.type='button';test.className='btn-outline';test.textContent='Test sound';
+ test.onclick=repbookSounds.test;
+ alertsDialog.querySelector('h2').after(test);
+ deviceControls(alertsDialog);""","")
+replace('vault-social.3ef5f6b6.js',"if(!previous||key!==deviceKey()||!enabled())return;","if(!previous||key!==deviceKey())return;")
 replace('vault-social.3ef5f6b6.js',"""  const worker=await navigator.serviceWorker.getRegistration();
   if(!document.hidden)repbookSounds.bell();
   if(worker?.active&&key===deviceKey()&&enabled())await worker.showNotification('Repbook',{body:'You have new activity. Tap the bell to see it.',tag:'repbook-activity'});""","""  if(!document.hidden)repbookSounds.bell();
-  if(key===deviceKey()&&enabled())await window.iosNotifications.alert();""")
-# Direct access from the profile and the bell, not just the website footer.
+  if(key===deviceKey())await window.iosNotifications.alert();""")
 replace('vault-social.3ef5f6b6.js',"profileProgress()+ownerPanel()+'<button", 'profileProgress()+ownerPanel()+\'<a class="btn-outline" href="#/settings">Account settings</a> <button')
-replace('vault-social.3ef5f6b6.js','<h2>Notifications</h2><p role="status" data-device-status>', '<h2>Notifications</h2><a class="btn-outline" href="#/settings">Notification settings</a><p role="status" data-device-status>')
-# Remove browser-only device controls in the native bundle.
+replace('repbook-messenger.js',"if(alertsReady&&total()>before&&!inRoute()&&!document.hidden)toast('New Repbook Messenger activity');","if(alertsReady&&total()>before&&!inRoute()){if(!document.hidden)toast('New Repbook Messenger activity');void window.iosNotifications.alert();}")
 p=www/'vault-social.3ef5f6b6.js'
 s=p.read_text(); start=s.index('function browserDeviceControls(dialog){'); end=s.index('async function notifyActivity(',start)
 p.write_text(s[:start]+s[end:])
+# Display the actual iOS release; website snapshot remains 1.0.8.
+replace('release.js','window.ravnRelease = "1.0.8";','window.ravnRelease = "1.0.9";')
+replace('index.html','release.js?v=1.0.8','release.js?v=1.0.9')
 # Native safe-area styling is loaded after the web styles. Use a real 44px coach target.
 replace('index.html','width=device-width,initial-scale=1','width=device-width,initial-scale=1,viewport-fit=cover')
 replace('index.html','<script defer src="./app.js?v=1.0.6"></script>','<script defer src="./ios-notifications.js"></script><script defer src="./app.js?v=1.0.6"></script>')
@@ -72,7 +78,7 @@ for file in ('ios-notifications.js','ios-safe-area.css'):
     shutil.copyfile(base/'store-billing'/file,www/file)
 assert "hasOwnerDirectory()" in (www/'vault-social.3ef5f6b6.js').read_text()
 assert 'home-journal-cta' in (www/'app.js').read_text()
-print("Applied 1.0.8 iOS-only fixes; no database migration or Android changes")
+print("Applied 1.0.9 iOS-only fixes; no database migration or Android changes")
 
 # iOS-only pull to refresh. The explicit refresh path reads existing data,
 # never reinitialises auth, claims honours, submits a form or buys anything.

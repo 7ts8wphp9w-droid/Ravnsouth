@@ -16,8 +16,6 @@ body {box-sizing:border-box;padding-top:var(--ravn-safe-top);padding-bottom:var(
 .coach-compose {padding-bottom:14px}
 .repbook-social .vs-nav.rep-dock {bottom:calc(10px + var(--ravn-safe-bottom));left:calc(12px + var(--ravn-safe-left));right:calc(12px + var(--ravn-safe-right))}
 .arena-active .vs-dialog.rep-editor,#vs-dialog.story-player.reel-player[open] {top:var(--ravn-safe-top);bottom:var(--ravn-safe-bottom);height:calc(100dvh - var(--ravn-safe-top) - var(--ravn-safe-bottom))}
-.ios-notification-settings {margin:14px 0}
-.ios-notification-settings button {margin:4px 4px 4px 0;min-height:44px}
 @media(max-width:440px) {
  .topinner,.rep-header,.rep-header-actions {min-width:0;flex-wrap:wrap}
  .topinner>.brand {min-width:0;flex:1}
@@ -39,3 +37,8 @@ body {box-sizing:border-box;padding-top:var(--ravn-safe-top);padding-bottom:var(
 .ios-pull-indicator[data-state=done] span{border-color:#bba3cb;background:#bba3cb}
 @keyframes ios-refresh-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.ios-pull-indicator[data-state=loading] span{animation:none}}
+
+/* Headerless account routes must keep the back target in normal flow. */
+main.page:not(:has(.rep-top)):not(:has(> .nr-plan-page)) > .page-return {
+ position:relative;inset:auto;padding-block:16px;min-height:60px;
+}

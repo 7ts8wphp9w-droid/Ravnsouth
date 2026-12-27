@@ -54,16 +54,28 @@ async function auth(){
  console.log('PASS: existing login with/without callback, duplicate auth events, member cache preserved, all three secure web email redirects.');
 }
 async function notify(){
- let perm='prompt',key='member-a',storage=new Map(),handlers={},requests=0,settings=0;
- let button={};let status={};const node={querySelectorAll:q=>q==='[data-device-status]'?[status]:[button],addEventListener:(k,h)=>handlers[k]=h};
- const ctx=vm.createContext({document:node,window:{Capacitor:{Plugins:{RavnNotifications:{status:async()=>({permission:perm}),requestPermission:async()=>{requests++;perm='granted';return {permission:perm}},openSettings:async()=>{settings++}}}},addEventListener(){}},community:{identity:()=>key},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},esc:String});
+ let perm='prompt',member='member-a',alerts=0,events={},pending=null;
+ const apiBridge={
+  status:async()=>{if(pending)await pending;return {permission:perm}},
+  alert:async()=>{alerts++}
+ };
+ const cap={Plugins:{RavnNotifications:apiBridge},getPlatform:()=>'ios',
+   nativePromise:async(name,method)=>{assert.equal(name,'RavnNotifications');return apiBridge[method]()}};
+ const ctx=vm.createContext({document:{addEventListener:(name,fn)=>events[name]=fn},window:{Capacitor:cap,addEventListener:(name,fn)=>events[name]=fn},community:{identity:()=>member}});
  vm.runInContext(code('ios-notifications.js'),ctx);const api=ctx.window.iosNotifications;await flush();
- const toggle=()=>handlers.click({target:{closest:s=>s==='[data-device-toggle]'?{}:null},preventDefault(){}});
- assert.equal(api.enabled(),false);toggle();await flush();assert.equal(api.enabled(),true);assert.equal(requests,1);
- key='member-b';assert.equal(api.enabled(),false);key='member-a';toggle();await flush();assert.equal(api.enabled(),false);
- perm='denied';await api.refresh();assert.equal(button.disabled,true);
- assert.match(api.panel(),/background push notifications/);
- console.log('PASS: notification native permission, on/off, denied state, member-specific preference.');
+ assert.equal(api.enabled(),false);assert.equal(await api.alert(),false);assert.equal(alerts,0);
+ // The OS owns the permission, including changes while outside the app.
+ perm='granted';events.focus();await flush();assert.equal(api.enabled(),true);
+ assert.equal(await api.alert(),true);assert.equal(alerts,1);
+ member='member-b';assert.equal(api.enabled(),true,'system permission is device-wide');
+ perm='denied';assert.equal(await api.alert(),false);assert.equal(alerts,1);
+ perm='granted';delete cap.Plugins.RavnNotifications;assert.equal(await api.alert(),true);assert.equal(alerts,2);
+ member=null;assert.equal(await api.alert(),false);
+ member='member-b';let resume;pending=new Promise(r=>resume=r);const stale=api.alert();member='member-a';resume();pending=null;assert.equal(await stale,false);
+ assert.equal(alerts,2);assert.equal(api.panel,undefined);
+ assert.doesNotMatch(code('app.js'),/iosNotifications\.panel\(/);
+ assert.doesNotMatch(code('vault-social.3ef5f6b6.js'),/data-device-toggle|data-ios-notification-settings|data-device-status/);
+ console.log('PASS: system-only notifications, denial, signed-out and account-race guards, direct native bridge fallback, no settings UI.');
 }
 
 async function pullRefresh(){
@@ -94,10 +106,10 @@ async function pullRefresh(){
 }
 
 (async()=>{await billing();await auth();await notify();await pullRefresh();
- assert.match(code('release.js'),/1\.0\.8/);
+ assert.match(code('release.js'),/1\.0\.9/);
  assert.match(code('app.js'),/class="btn home-journal-cta" href="#\/journal"/);
  assert.match(code('app.js'),/class="ios-coach-back" href="#\/ai-coaching"/);
  assert.match(code('index.html'),/viewport-fit=cover/);
  assert.match(code('ios-safe-area.css'),/safe-area-inset-top/);
- console.log('PASS: exact 1.0.8 release, Journal CTA, coach back target, safe area declarations. Native/physical device visual checks remain required.');
+ console.log('PASS: exact 1.0.9 release, Journal CTA, coach back target, safe area declarations. Native/physical device visual checks remain required.');
 })().catch(e=>{console.error(e);process.exit(1)});

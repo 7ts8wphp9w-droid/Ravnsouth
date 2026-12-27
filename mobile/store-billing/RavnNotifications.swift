@@ -3,15 +3,13 @@ import Foundation
 import UIKit
 import UserNotifications
 
-// This is a local alert bridge, not a remote push registration or backend.
+// Native local activity alerts. Remote APNs delivery requires separate provider registration and server delivery.
 @objc(RavnNotificationsPlugin)
 public class RavnNotificationsPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotificationCenterDelegate {
     public let identifier = "RavnNotificationsPlugin"
     public let jsName = "RavnNotifications"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "status", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "requestPermission", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "openSettings", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "alert", returnType: CAPPluginReturnPromise)
     ]
     private let prefix = "ravnsouth.local.activity."
@@ -35,18 +33,25 @@ public class RavnNotificationsPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotific
             call.resolve(["permission": self.permission(settings.authorizationStatus)])
         }
     }
-    @objc func requestPermission(_ call: CAPPluginCall) {
-        // Only invoked after a member taps Allow device alerts.
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, error in
-            if error != nil { call.reject("Unable to request notification permission"); return }
-            self.status(call)
-        }
-    }
-    @objc func openSettings(_ call: CAPPluginCall) {
+    // The operating system, not the embedded webpage, owns permission.
+    // Called on activation/appearance even if the JS bridge is unavailable.
+    private static var asking = false
+    static func requestSystemPermissionIfNeeded() {
         DispatchQueue.main.async {
-            guard let url = URL(string: UIApplication.openSettingsURLString) else { call.reject("Settings unavailable"); return }
-            UIApplication.shared.open(url, options: [:]) { opened in
-                if opened { call.resolve() } else { call.reject("Settings unavailable") }
+            guard UIApplication.shared.applicationState == .active, !RavnNotificationsPlugin.asking else { return }
+            RavnNotificationsPlugin.asking = true
+            let center = UNUserNotificationCenter.current()
+            center.getNotificationSettings { settings in
+                DispatchQueue.main.async {
+                    guard settings.authorizationStatus == .notDetermined,
+                          UIApplication.shared.applicationState == .active else {
+                        RavnNotificationsPlugin.asking = false
+                        return
+                    }
+                    center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in
+                        DispatchQueue.main.async { RavnNotificationsPlugin.asking = false }
+                    }
+                }
             }
         }
     }
@@ -55,8 +60,8 @@ public class RavnNotificationsPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotific
         center.getNotificationSettings { settings in
             guard self.permission(settings.authorizationStatus) == "granted" else { call.reject("Notifications not allowed"); return }
             let content = UNMutableNotificationContent()
-            content.title = "Repbook"
-            content.body = "You have new activity. Open Ravnsouth and tap the bell to see it."
+            content.title = "Ravnsouth"
+            content.body = "You have new activity. Open Ravnsouth to see it."
             content.sound = .default
             // Generic message, no member content or identifiers on the lock screen.
             let request = UNNotificationRequest(identifier: self.prefix + UUID().uuidString, content: content, trigger: nil)
