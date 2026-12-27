@@ -73,6 +73,19 @@ async function notify(){
  member=null;assert.equal(await api.alert(),false);
  member='member-b';let resume;pending=new Promise(r=>resume=r);const stale=api.alert();member='member-a';resume();pending=null;assert.equal(await stale,false);
  assert.equal(alerts,2);assert.equal(api.panel,undefined);
+ // Only a native token bound to this exact authenticated session can register.
+ let registrations=0,unregistrations=0,sessionMember=member;
+ apiBridge.remoteToken=async()=>({ready:true,token:'aa'.repeat(32)});
+ ctx.community.client={auth:{getSession:async()=>({data:{session:{user:{id:sessionMember}}}})},rpc:async(name,args)=>{
+   if(name==='ravn_ios_push_register'){assert.equal(args.p_token,'aa'.repeat(32));registrations++;return {data:{registered:true,delivery_active:true}}}
+   if(name==='ravn_ios_push_unregister'){unregistrations++;return {data:true}}
+   throw Error('Unexpected RPC');
+ }};
+ assert.equal(await api.syncRemote(true),true);assert.equal(registrations,1);
+ assert.equal(await api.alert(),false,'no duplicate local banner in live APNs mode');
+ sessionMember='other-account';assert.equal(await api.syncRemote(true),false);assert.equal(registrations,1);
+ assert.equal(await api.unregister(),true);assert.equal(unregistrations,1);
+ console.log('PASS: APNs token is associated only with the matching authenticated session; local duplicate suppressed, logout unregisters.');
  assert.doesNotMatch(code('app.js'),/iosNotifications\.panel\(/);
  assert.doesNotMatch(code('vault-social.3ef5f6b6.js'),/data-device-toggle|data-ios-notification-settings|data-device-status/);
  console.log('PASS: system-only notifications, denial, signed-out and account-race guards, direct native bridge fallback, no settings UI.');

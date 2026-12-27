@@ -104,3 +104,9 @@ replace('repbook-messenger.js','window.repbookMessenger={layout,mount,navLink,sy
  window.repbookMessenger={layout,mount,navLink,refreshForPull,sync(){''')
 replace('index.html','<script defer src="./navigation.js?v=pointer-focus1"></script>','<script defer src="./navigation.js?v=pointer-focus1"></script><script defer src="./ios-pull-refresh.js"></script>')
 shutil.copyfile(base/'store-billing'/'ios-pull-refresh.js',www/'ios-pull-refresh.js')
+
+# Native push token registration follows the existing authenticated account lifecycle.
+replace('member-entrance.js',"if(ticket===generation){pendingUser=null;render();if(account)","if(ticket===generation){pendingUser=null;render();if(account)void window.iosNotifications?.syncRemote(true);if(account)")
+replace('member-entrance.js',"const {error}=await community.client.auth.signOut({scope:'local'});","await window.iosNotifications?.unregister(); const {error}=await community.client.auth.signOut({scope:'local'});")
+replace('vault-social.3ef5f6b6.js',"const {error}=await community.client.auth.signOut({scope:'local'});","await window.iosNotifications?.unregister(); const {error}=await community.client.auth.signOut({scope:'local'});")
+replace('vault-social.3ef5f6b6.js',"     await community.client.auth.signOut({scope:'local'});","     await window.iosNotifications?.unregister(); await community.client.auth.signOut({scope:'local'});")

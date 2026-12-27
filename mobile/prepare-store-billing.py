@@ -14,8 +14,16 @@ def replace(path,old,new,count=1):
 # Apply the iOS UI, auth, billing and notification overlay, with strict assertions.
 import subprocess, sys
 subprocess.run([sys.executable,str(base/'ios-web-patches.py')],check=True)
-replace('ios/App/App.xcodeproj/project.pbxproj','CURRENT_PROJECT_VERSION = 1;','CURRENT_PROJECT_VERSION = 18;',2)
+replace('ios/App/App.xcodeproj/project.pbxproj','CURRENT_PROJECT_VERSION = 1;','CURRENT_PROJECT_VERSION = 20;',2)
 replace('ios/App/App.xcodeproj/project.pbxproj','MARKETING_VERSION = 1.0;','MARKETING_VERSION = 1.0.9;',2)
+# Sign the app with the production APNs entitlement (distribution profile verified in CI).
+project=base/'ios/App/App.xcodeproj/project.pbxproj'
+text=project.read_text()
+assert text.count('CURRENT_PROJECT_VERSION = 20;')==2
+text=text.replace('CURRENT_PROJECT_VERSION = 20;','CODE_SIGN_ENTITLEMENTS = App/App.entitlements;\n\t\t\t\tCURRENT_PROJECT_VERSION = 20;')
+project.write_text(text)
+entitlements=base/'ios/App/App/App.entitlements'
+entitlements.write_bytes(plistlib.dumps({'aps-environment':'production'}))
 p=base/'ios/App/App/Info.plist'
 data=plistlib.loads(p.read_bytes())
 data.update(NSCameraUsageDescription="Take photos or record videos to share in Repbook when you choose to use the camera.",NSMicrophoneUsageDescription="Record sound with videos you choose to share in Repbook.",NSPhotoLibraryUsageDescription="Choose your profile photo and the photos or videos you want to share in Repbook.")
@@ -42,6 +50,18 @@ source=delegate.read_text()
 import re
 source,n=re.subn(r'(func applicationDidBecomeActive\(_ application: UIApplication\)\s*\{)',r'\1\n        RavnNotificationsPlugin.requestSystemPermissionIfNeeded()',source)
 assert n==1, 'Expected one native activation hook'
+# Wire APNs token callbacks regardless of whether the generated Capacitor template has them.
+def wire_callback(pattern, callback_name, statement, fallback):
+    global source
+    updated,n=re.subn(pattern,lambda m: m.group(0)+'\n        '+statement.format(arg=m.group(1)),source)
+    if n==0:
+        assert callback_name not in source, 'Unexpected native callback signature'
+        updated=source+'\n'+fallback+'\n'
+    else:
+        assert n==1
+    source=updated
+wire_callback(r'func application\(_ application: UIApplication,\s*didRegisterForRemoteNotificationsWithDeviceToken\s+(\w+): Data\)\s*\{','didRegisterForRemoteNotificationsWithDeviceToken','RavnNotificationsPlugin.receivedRemoteToken({arg})','extension AppDelegate { @objc func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) { RavnNotificationsPlugin.receivedRemoteToken(deviceToken) } }')
+wire_callback(r'func application\(_ application: UIApplication,\s*didFailToRegisterForRemoteNotificationsWithError\s+(\w+): Error\)\s*\{','didFailToRegisterForRemoteNotificationsWithError','RavnNotificationsPlugin.failedRemoteRegistration()','extension AppDelegate { @objc func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) { RavnNotificationsPlugin.failedRemoteRegistration() } }')
 delegate.write_text(source)
 with delegate.open('a') as f:
     f.write('\n'+(base/'store-billing/RavnStoreBilling.swift').read_text())
@@ -52,4 +72,4 @@ s=story.read_text()
 s,n=re.subn(r'customClass="CAPBridgeViewController"(?: customModule="Capacitor")?', 'customClass="RavnBillingViewController" customModule="App" customModuleProvider="target"',s)
 assert n==1,s
 story.write_text(s)
-assert 'CURRENT_PROJECT_VERSION = 18;' in (base/'ios/App/App.xcodeproj/project.pbxproj').read_text()
+assert 'CURRENT_PROJECT_VERSION = 20;' in (base/'ios/App/App.xcodeproj/project.pbxproj').read_text()
