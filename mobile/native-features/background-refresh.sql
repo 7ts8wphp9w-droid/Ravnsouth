@@ -15,7 +15,7 @@ create function public.ravn_background_issue() returns jsonb language plpgsql se
 declare uid uuid:=auth.uid(); sid uuid:=nullif(auth.jwt()->>'session_id','')::uuid; m text; secret text; expiry timestamptz:=now()+interval '7 days';
 begin
   select mode into m from ravn_push_private.config where singleton;
-  if uid is null or sid is null or m='disabled' or (m='test' and not exists(select 1 from ravn_private.site_owner o where o.user_id=uid)) or not exists(select 1 from auth.sessions s join auth.users u on u.id=s.user_id where s.id=sid and s.user_id=uid and u.email_confirmed_at is not null and (s.not_after is null or s.not_after>now())) then return null; end if;
+  if uid is null or sid is null or coalesce(m,'disabled')='disabled' or (m='test' and not exists(select 1 from ravn_private.site_owner o where o.user_id=uid)) or not exists(select 1 from auth.sessions s join auth.users u on u.id=s.user_id where s.id=sid and s.user_id=uid and u.email_confirmed_at is not null and (s.not_after is null or s.not_after>now())) then return null; end if;
   -- Device-local opaque grant, scoped to summary only. The raw grant is never stored server-side.
   delete from ravn_push_private.background_grants where (user_id=uid and session_id=sid) or expires_at<=now();
   secret:=encode(extensions.gen_random_bytes(32),'hex');
@@ -30,7 +30,7 @@ begin
   if p_token is null or p_token !~ '^[0-9a-f]{64}$' then raise exception 'Unauthorized' using errcode='42501'; end if;
   select mode into m from ravn_push_private.config where singleton;
   select * into g from ravn_push_private.background_grants where token_hash=extensions.digest(convert_to(p_token,'UTF8'),'sha256') and expires_at>now() for update;
-  if not found or m='disabled' or (m='test' and not exists(select 1 from ravn_private.site_owner o where o.user_id=g.user_id)) or not exists(select 1 from auth.sessions s join auth.users u on u.id=s.user_id where s.id=g.session_id and s.user_id=g.user_id and u.email_confirmed_at is not null and (s.not_after is null or s.not_after>now())) then raise exception 'Unauthorized' using errcode='42501'; end if;
+  if not found or coalesce(m,'disabled')='disabled' or (m='test' and not exists(select 1 from ravn_private.site_owner o where o.user_id=g.user_id)) or not exists(select 1 from auth.sessions s join auth.users u on u.id=s.user_id where s.id=g.session_id and s.user_id=g.user_id and u.email_confirmed_at is not null and (s.not_after is null or s.not_after>now())) then raise exception 'Unauthorized' using errcode='42501'; end if;
   if g.last_check is not null and g.last_check>now()-interval '5 minutes' then raise exception 'Refresh limited' using errcode='42501'; end if;
   update ravn_push_private.background_grants set last_check=now() where token_hash=g.token_hash;
   select count(*) into unread from ravn_push_private.alerts a where a.recipient=g.user_id and a.read_at is null and (a.actor is null or not repbook_dm.blocked(g.user_id,a.actor));
