@@ -73,6 +73,16 @@ async function notify(){
  member=null;assert.equal(await api.alert(),false);
  member='member-b';let resume;pending=new Promise(r=>resume=r);const stale=api.alert();member='member-a';resume();pending=null;assert.equal(await stale,false);
  assert.equal(alerts,2);assert.equal(api.panel,undefined);
+ // No scene/focus event is required after the delayed system prompt: a bounded retry will register.
+ let retryCallback=null, timerSeq=0;
+ ctx.setTimeout=(cb)=>{retryCallback=cb;return ++timerSeq};
+ ctx.clearTimeout=()=>{retryCallback=null};
+ perm='prompt';
+ assert.equal(await api.syncRemote(true),false);
+ assert.equal(typeof retryCallback,'function','system authorization pending gets a retry');
+ const afterPrompt=retryCallback;
+ perm='granted';
+
  // Only a native token bound to this exact authenticated session can register.
  let registrations=0,unregistrations=0,sessionMember=member;
  apiBridge.remoteToken=async()=>({ready:true,token:'aa'.repeat(32)});
@@ -81,9 +91,10 @@ async function notify(){
    if(name==='ravn_ios_push_unregister'){unregistrations++;return {data:true}}
    throw Error('Unexpected RPC');
  }};
- assert.equal(await api.syncRemote(true),true);assert.equal(registrations,1);
+ afterPrompt();await flush();assert.equal(registrations,1,'retry sends token after system authorization');
+ assert.equal(await api.syncRemote(true),true);assert.equal(registrations,2);
  assert.equal(await api.alert(),false,'no duplicate local banner in live APNs mode');
- sessionMember='other-account';assert.equal(await api.syncRemote(true),false);assert.equal(registrations,1);
+ sessionMember='other-account';assert.equal(await api.syncRemote(true),false);assert.equal(registrations,2);
  assert.equal(await api.unregister(),true);assert.equal(unregistrations,1);
  console.log('PASS: APNs token is associated only with the matching authenticated session; local duplicate suppressed, logout unregisters.');
  assert.doesNotMatch(code('app.js'),/iosNotifications\.panel\(/);

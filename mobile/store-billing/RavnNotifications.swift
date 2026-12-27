@@ -20,6 +20,8 @@ public class RavnNotificationsPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotific
         let center = UNUserNotificationCenter.current()
         previousDelegate = center.delegate
         center.delegate = self
+        RavnNotificationsPlugin.installActivationObserver()
+        RavnNotificationsPlugin.requestSystemPermissionIfNeeded()
     }
     private func permission(_ status: UNAuthorizationStatus) -> String {
         switch status {
@@ -30,6 +32,7 @@ public class RavnNotificationsPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotific
         }
     }
     @objc func status(_ call: CAPPluginCall) {
+        RavnNotificationsPlugin.requestSystemPermissionIfNeeded()
         UNUserNotificationCenter.current().getNotificationSettings { settings in
             call.resolve(["permission": self.permission(settings.authorizationStatus)])
         }
@@ -37,6 +40,21 @@ public class RavnNotificationsPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotific
     // The operating system, not the embedded webpage, owns permission.
     // Called on activation/appearance even if the JS bridge is unavailable.
     private static var asking = false
+    private static var activationObserver: NSObjectProtocol?
+    // UIApplicationDelegate activation is not called on scene-based iOS applications.
+    // The launch observer also works when a scene/controller is replaced.
+    static func installActivationObserver() {
+        DispatchQueue.main.async {
+            guard activationObserver == nil else { return }
+            activationObserver = NotificationCenter.default.addObserver(
+                forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+            ) { _ in RavnNotificationsPlugin.requestSystemPermissionIfNeeded() }
+        }
+    }
+    private static func isForegroundActive() -> Bool {
+        let app = UIApplication.shared
+        return app.applicationState == .active || app.connectedScenes.contains { $0.activationState == .foregroundActive }
+    }
     // Tokens are never written to disk or printed. Refresh through APNs on activation.
     private static var deviceToken: String?
     static func receivedRemoteToken(_ data: Data) {
@@ -59,13 +77,14 @@ public class RavnNotificationsPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotific
         }
     }
     static func requestSystemPermissionIfNeeded() {
-        DispatchQueue.main.async {
-            guard UIApplication.shared.applicationState == .active, !RavnNotificationsPlugin.asking else { return }
+        // A scene can enter viewDidAppear before foreground activation; defer to the next active turn.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            guard RavnNotificationsPlugin.isForegroundActive(), !RavnNotificationsPlugin.asking else { return }
             RavnNotificationsPlugin.asking = true
             let center = UNUserNotificationCenter.current()
             center.getNotificationSettings { settings in
                 DispatchQueue.main.async {
-                    guard UIApplication.shared.applicationState == .active else {
+                    guard RavnNotificationsPlugin.isForegroundActive() else {
                         RavnNotificationsPlugin.asking = false
                         return
                     }

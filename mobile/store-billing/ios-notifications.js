@@ -39,17 +39,20 @@ const iosNotifications=window.iosNotifications=(()=>{
        const p=await refresh();
        if(ticket!==generation||account()!==member)return false;
        if(p==='denied'){await unregister();return false}
-       if(p!=='granted')return false;
+       if(p!=='granted'){retrySoon();return false}
        const native=await invoke('remoteToken');
        if(ticket!==generation||account()!==member)return false;
        if(!native?.ready||typeof native.token!=='string'){retrySoon();return false}
        const session=(await community.client.auth.getSession())?.data?.session;
-       if(!session||session.user?.id!==member||ticket!==generation||account()!==member)return false;
+       if(ticket!==generation||account()!==member)return false;
+       if(!session){retrySoon();return false}
+       if(session.user?.id!==member)return false;
        const {data,error}=await community.client.rpc('ravn_ios_push_register',{p_token:native.token});
-       if(error||ticket!==generation||account()!==member)return false;
+       if(ticket!==generation||account()!==member)return false;
+       if(error){retrySoon();return false}
        lastAccount=member;lastSync=Date.now();retryCount=0;remoteActive=data?.registered===true&&data?.delivery_active===true;
        return data?.registered===true;
-     }catch{return false}
+     }catch{if(ticket===generation&&account()===member)retrySoon();return false}
    })();
    running=task;
    try{return await task}finally{if(running===task)running=null}

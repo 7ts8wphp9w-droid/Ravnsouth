@@ -14,13 +14,13 @@ def replace(path,old,new,count=1):
 # Apply the iOS UI, auth, billing and notification overlay, with strict assertions.
 import subprocess, sys
 subprocess.run([sys.executable,str(base/'ios-web-patches.py')],check=True)
-replace('ios/App/App.xcodeproj/project.pbxproj','CURRENT_PROJECT_VERSION = 1;','CURRENT_PROJECT_VERSION = 20;',2)
+replace('ios/App/App.xcodeproj/project.pbxproj','CURRENT_PROJECT_VERSION = 1;','CURRENT_PROJECT_VERSION = 21;',2)
 replace('ios/App/App.xcodeproj/project.pbxproj','MARKETING_VERSION = 1.0;','MARKETING_VERSION = 1.0.9;',2)
 # Sign the app with the production APNs entitlement (distribution profile verified in CI).
 project=base/'ios/App/App.xcodeproj/project.pbxproj'
 text=project.read_text()
-assert text.count('CURRENT_PROJECT_VERSION = 20;')==2
-text=text.replace('CURRENT_PROJECT_VERSION = 20;','CODE_SIGN_ENTITLEMENTS = App/App.entitlements;\n\t\t\t\tCURRENT_PROJECT_VERSION = 20;')
+assert text.count('CURRENT_PROJECT_VERSION = 21;')==2
+text=text.replace('CURRENT_PROJECT_VERSION = 21;','CODE_SIGN_ENTITLEMENTS = App/App.entitlements;\n\t\t\t\tCURRENT_PROJECT_VERSION = 21;')
 project.write_text(text)
 entitlements=base/'ios/App/App/App.entitlements'
 entitlements.write_bytes(plistlib.dumps({'aps-environment':'production'}))
@@ -50,6 +50,20 @@ source=delegate.read_text()
 import re
 source,n=re.subn(r'(func applicationDidBecomeActive\(_ application: UIApplication\)\s*\{)',r'\1\n        RavnNotificationsPlugin.requestSystemPermissionIfNeeded()',source)
 assert n==1, 'Expected one native activation hook'
+# Capacitor's scene-based template does not call applicationDidBecomeActive.
+# Install the app-wide observer at launch and also wire the foreground scene directly.
+source,n=re.subn(r'(func application\([^{]{0,500}didFinishLaunchingWithOptions[^{]{0,250}->\s*Bool\s*\{)',r'\1\n        RavnNotificationsPlugin.installActivationObserver()',source)
+assert n==1, 'Expected one native launch hook'
+scene=app/'SceneDelegate.swift'
+assert scene.exists(), 'Expected Capacitor scene lifecycle'
+scene_source=scene.read_text()
+scene_source,n=re.subn(r'(func sceneDidBecomeActive\(\s*_\s+\w+\s*:\s*UIScene\s*\)\s*\{)',r'\1\n        RavnNotificationsPlugin.requestSystemPermissionIfNeeded()',scene_source)
+if n==0:
+    assert 'sceneDidBecomeActive' not in scene_source, 'Unexpected scene activation signature'
+    scene_source+='\nextension SceneDelegate { @objc func sceneDidBecomeActive(_ scene: UIScene) { RavnNotificationsPlugin.requestSystemPermissionIfNeeded() } }\n'
+else:
+    assert n==1, 'Expected one scene activation hook'
+scene.write_text(scene_source)
 # Wire APNs token callbacks regardless of whether the generated Capacitor template has them.
 def wire_callback(pattern, callback_name, statement, fallback):
     global source
@@ -72,4 +86,4 @@ s=story.read_text()
 s,n=re.subn(r'customClass="CAPBridgeViewController"(?: customModule="Capacitor")?', 'customClass="RavnBillingViewController" customModule="App" customModuleProvider="target"',s)
 assert n==1,s
 story.write_text(s)
-assert 'CURRENT_PROJECT_VERSION = 20;' in (base/'ios/App/App.xcodeproj/project.pbxproj').read_text()
+assert 'CURRENT_PROJECT_VERSION = 21;' in (base/'ios/App/App.xcodeproj/project.pbxproj').read_text()
