@@ -1,0 +1,23 @@
+name: Ravnsouth enable APNs and create dedicated signing profile
+on:
+  push:
+    branches: [ios/apns-signing-20261227]
+    paths: ['.github/workflows/ios-apns-signing.yml', 'mobile/tests/apple-push-signing.py']
+permissions:
+  contents: read
+concurrency:
+  group: ravnsouth-apns-signing
+  cancel-in-progress: false
+jobs:
+  apple-capability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable exactly the Ravnsouth bundle capability and create matching App Store profile
+        env:
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          OLD_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+        run: python3 mobile/tests/apple-push-signing.py --enable-and-create
