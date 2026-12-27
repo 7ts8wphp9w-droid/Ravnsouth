@@ -1,0 +1,15 @@
+/* Only muted numerical indicators. All original navigation, images and spacing remain. */
+.ravn-count-host{position:relative}
+.ravn-section-count,.ravn-chat-count{
+ position:absolute;display:grid;place-items:center;box-sizing:border-box;
+ top:-3px;right:-3px;min-width:19px;height:19px;padding:0 3px;
+ border-radius:999px;background:#795f87;color:#f0e0f5;border:1px solid #21142a;
+ font:700 11px/1 system-ui,-apple-system,sans-serif;z-index:3;pointer-events:none;
+ box-shadow:0 1px 4px #0005;
+}
+.ravn-section-count[hidden],.ravn-chat-count[hidden]{display:none!important}
+.ravn-match-title .ravn-section-count{position:static;display:inline-grid;vertical-align:middle;margin-inline-start:5px}
+.ravn-count-host .ravn-section-count[aria-label="0 unread"]{display:none!important}
+/* Existing media cards have overflow:hidden: keep their count inside the edge. */
+.rep-own-story.ravn-count-host>.ravn-section-count{top:4px;right:4px}
+

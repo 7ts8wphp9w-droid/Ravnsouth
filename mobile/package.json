@@ -1,6 +1,6 @@
 {
   "name": "ravnsouth-mobile",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "private": true,
   "description": "Ravnsouth native app preparation",
   "scripts": {
@@ -15,3 +15,4 @@
     "@capacitor/ios": "8.7.1"
   }
 }
+

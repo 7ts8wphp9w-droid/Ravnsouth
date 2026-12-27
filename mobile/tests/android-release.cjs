@@ -1,4 +1,4 @@
-/* Regression on the staged 1.0.8 UI. Every backend and Google Play call is mocked. */
+/* Regression on the staged 1.0.9 UI. Every backend and Google Play call is mocked. */
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http');
 const {chromium}=require('playwright');
@@ -8,6 +8,7 @@ const mock=String.raw`
 let account=null; const listeners=[];
 const user={id:'12345678-1234-4123-8123-123456789abc',user_metadata:{age_16_plus_declared:true,display_name:'Regression Member'}};
 const profile={id:user.id,display_name:'Regression Member',discoverable:true};
+const sectionActivity=[{id:'11111111-1111-4111-8111-111111111111',actor:'22222222-2222-4222-8222-222222222222',category:'follow',section:'people',event_key:'qa/follow',target_id:null,created_at:new Date().toISOString(),read_at:null}];
 window.testCalls={purchase:[],restore:0,profileWrites:0,auth:0,settings:0,permission:0,prepare:0,statusReads:0,snapshotReads:0,hiddenClaims:0,loginClaims:0,signOut:0};
 window.testFlags={ready:true,permission:'prompt',nativeManaged:false,payment:'cancelled',callback:true};
 const ok=data=>({data,error:null});
@@ -25,7 +26,9 @@ const held={tier:'',ends:0,ready:true,managed:false};
 window.supabase={createClient(){return {
  storage:{from(){return {createSignedUrl:async()=>ok({signedUrl:''})}}},
  from:query,
- rpc:async (name)=>{
+ rpc:async (name,args)=>{
+  if(name==='ravn_member_section_activity'){const n=sectionActivity.filter(x=>!x.read_at).length; return ok({items:sectionActivity,counts:{people:n},unread:n})}
+  if(name==='ravn_member_bell_read'){for(const x of sectionActivity)if(args.p_ids.includes(x.id))x.read_at=new Date().toISOString();return ok(args.p_ids.length)}
   if(name==='ravn_owner_overview'){testCalls.prepare++;return {data:null,error:{message:'optional overview unavailable'}}}
   if(name==='arena_claim_login_badge'){testCalls.loginClaims++;return {data:null,error:{message:'optional award service unavailable'}}}
   if(name==='claim_my_hidden_honours'){testCalls.hiddenClaims++;return ok([])}
@@ -91,6 +94,13 @@ const server=http.createServer((req,res)=>{
   assert.equal(await page.evaluate(()=>testCalls.prepare),1,'duplicate auth events must not initialise twice');
   assert.equal(await page.evaluate(()=>testCalls.profileWrites),0,'existing profile must not be overwritten');
   assert.deepEqual(await page.evaluate(()=>s.goals),['Preserve this test goal']);
+  await page.waitForFunction(()=>window.ravnBell?.count('people')===1);
+  assert.equal(await page.locator('[data-vs="alerts"]').count(),0,'central bell removed');
+  assert.equal(await page.locator('[data-ravn-count="people"]').first().innerText(),'1');
+  await page.locator('[data-ravn-open-section="people"]').click();
+  await page.waitForFunction(()=>window.ravnBell.count('people')===0);
+  assert.equal(await page.locator('[data-ravn-count="people"]').first().isHidden(),true);
+  console.log('PASS: live section-number UI and scoped People read via mocked authenticated RPC.');
   // Real-device report from build 15: the relative header was offset twice,
   // leaving the page-back circle behind the banner. Verify geometry AND hit
   // testing before clicking; a Playwright click alone might scroll it into view.
@@ -176,7 +186,7 @@ const server=http.createServer((req,res)=>{
   assert.equal(await page.locator('[data-device-toggle]').isDisabled(),true);
   await page.locator('[data-android-notification-settings]').click();
   await page.waitForFunction(()=>testCalls.settings===1);
-  assert.match(await page.locator('main').innerText(),/1\.0\.8/);
+  assert.match(await page.locator('main').innerText(),/1\.0\.9/);
   const header=await page.locator('.topbar').boundingBox();assert.ok(header.y>=59);
   for(const width of [320,390,430,834]){
     await page.setViewportSize({width,height:844});
@@ -257,6 +267,7 @@ const server=http.createServer((req,res)=>{
   assert.equal(await page.evaluate(()=>testCalls.profileWrites),0);
   console.log('PASS: Android pull-to-refresh gesture, one read-only reload, no auth replay, awards, purchases, restore or writes; scroll, horizontal swipe, small pull, drafts, coach chat and connection failure protected.');
   assert.equal(errors.length,0,errors.join('; '));
-  console.log('PASS: mocked existing-member login + duplicate event, data preservation, Journal route, both coach back links, all five Google Play product mappings, Premium display, pending/restore/unavailable purchases, permission denial/toggle/settings, safe-area and responsive widths, web 1.0.8.');
+  console.log('PASS: mocked existing-member login + duplicate event, data preservation, Journal route, both coach back links, all five Google Play product mappings, Premium display, pending/restore/unavailable purchases, permission denial/toggle/settings, safe-area and responsive widths, Android 1.0.9.');
  }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);server.close();process.exit(1)});
+

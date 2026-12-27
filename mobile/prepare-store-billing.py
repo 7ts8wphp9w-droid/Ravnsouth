@@ -13,8 +13,13 @@ def replace(path,old,new,count=1):
     p.write_bytes(b.replace(old.encode(),new.encode()))
 # Shared website fixes are applied to the Android staging directory only.
 subprocess.run([sys.executable,str(base/"android-web-patches.py")],check=True)
-replace('android/app/build.gradle','versionCode 1\n','versionCode 15\n')
-replace('android/app/build.gradle','versionName "1.0"','versionName "1.0.8"')
+subprocess.run([sys.executable,str(base/"central-bell-overlay.py")],check=True)
+subprocess.run([sys.executable,str(base/"section-counters-overlay.py")],check=True)
+replace('www/release.js','window.ravnRelease = "1.0.8";','window.ravnRelease = "1.0.9";')
+replace('www/index.html','release.js?v=1.0.8','release.js?v=1.0.9')
+
+replace('android/app/build.gradle','versionCode 1\n','versionCode 16\n')
+replace('android/app/build.gradle','versionName "1.0"','versionName "1.0.9"')
 replace('android/app/build.gradle','compileSdk = rootProject.ext.compileSdkVersion','compileSdk = rootProject.ext.compileSdkVersion\n    buildToolsVersion "36.0.0"')
 replace('android/app/src/main/AndroidManifest.xml','android:allowBackup="true"','android:allowBackup="false"')
 # Preserve the approved previous native launcher artwork rather than invent a new one.
@@ -54,7 +59,7 @@ s=p.read_text()
 assert 'extends BridgeActivity' in s
 s=s.replace('extends BridgeActivity {','extends BridgeActivity {\n    @Override public void onCreate(android.os.Bundle savedInstanceState) {\n        registerPlugin(RavnStoreBillingPlugin.class);\n        registerPlugin(RavnNotificationsPlugin.class);\n        super.onCreate(savedInstanceState);\n    }')
 p.write_text(s)
-assert 'versionCode 15' in (base/'android/app/build.gradle').read_text()
+assert 'versionCode 16' in (base/'android/app/build.gradle').read_text()
 
 
 # Local, opt-in device alerts on Android 13+, no Firebase or background push.
@@ -63,3 +68,4 @@ s=manifest.read_text()
 assert 'android.permission.POST_NOTIFICATIONS' not in s
 assert s.count('</manifest>')==1
 manifest.write_text(s.replace('</manifest>', '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n</manifest>'))
+
