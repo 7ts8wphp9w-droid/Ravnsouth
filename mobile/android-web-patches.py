@@ -1,4 +1,4 @@
-"""Apply Android-only overlays to the staged immutable 1.0.8 website."""
+"""Apply Android-only overlays to the staged immutable 1.0.10 website."""
 from pathlib import Path
 import shutil
 base=Path(__file__).resolve().parent
@@ -9,7 +9,7 @@ def replace(path,old,new,count=1):
     assert s.count(old)==count, (path, s.count(old),count)
     p.write_text(s.replace(old,new))
 
-assert (www/'release.js').read_text().strip()=='window.ravnRelease = "1.0.8";'
+assert (www/'release.js').read_text().strip()=='window.ravnRelease = "1.0.10";'
 # Email verification and password recovery happen on the existing secure website.
 replace('member-entrance.js',"location.origin+'/'","'https://ravnsouth.com/'",3)
 replace('vault-social.3ef5f6b6.js',"new URL('/',location.origin)","new URL('https://ravnsouth.com/')",2)
@@ -72,7 +72,7 @@ for file in ('android-notifications.js','android-safe-area.css'):
     shutil.copyfile(base/'store-billing'/file,www/file)
 assert "hasOwnerDirectory()" in (www/'vault-social.3ef5f6b6.js').read_text()
 assert 'home-journal-cta' in (www/'app.js').read_text()
-print("Applied 1.0.8 Android-only fixes; no database migration, iOS changes or deployment")
+print("Applied 1.0.10 Android-only fixes; no database migration, iOS changes or deployment")
 
 # Android-only pull to refresh. The explicit refresh path reads existing data,
 # never reinitialises auth, claims honours, submits a form or buys anything.

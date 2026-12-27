@@ -1,4 +1,4 @@
-/* Regression on the staged 1.0.9 UI. Every backend and Google Play call is mocked. */
+/* Regression on the staged 1.0.10 UI. Every backend and Google Play call is mocked. */
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http');
 const {chromium}=require('playwright');
@@ -186,7 +186,7 @@ const server=http.createServer((req,res)=>{
   assert.equal(await page.locator('[data-device-toggle]').isDisabled(),true);
   await page.locator('[data-android-notification-settings]').click();
   await page.waitForFunction(()=>testCalls.settings===1);
-  assert.match(await page.locator('main').innerText(),/1\.0\.9/);
+  assert.match(await page.locator('main').innerText(),/1\.0\.10/);
   const header=await page.locator('.topbar').boundingBox();assert.ok(header.y>=59);
   for(const width of [320,390,430,834]){
     await page.setViewportSize({width,height:844});
@@ -267,7 +267,7 @@ const server=http.createServer((req,res)=>{
   assert.equal(await page.evaluate(()=>testCalls.profileWrites),0);
   console.log('PASS: Android pull-to-refresh gesture, one read-only reload, no auth replay, awards, purchases, restore or writes; scroll, horizontal swipe, small pull, drafts, coach chat and connection failure protected.');
   assert.equal(errors.length,0,errors.join('; '));
-  console.log('PASS: mocked existing-member login + duplicate event, data preservation, Journal route, both coach back links, all five Google Play product mappings, Premium display, pending/restore/unavailable purchases, permission denial/toggle/settings, safe-area and responsive widths, Android 1.0.9.');
+  console.log('PASS: mocked existing-member login + duplicate event, data preservation, Journal route, both coach back links, all five Google Play product mappings, Premium display, pending/restore/unavailable purchases, permission denial/toggle/settings, safe-area and responsive widths, Android 1.0.10.');
  }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);server.close();process.exit(1)});
 
