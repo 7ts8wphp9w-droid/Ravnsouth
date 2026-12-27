@@ -60,3 +60,8 @@ The Apple Push Notifications capability and a new production App Store provision
 
 ## Build 21 — scene-based iOS permission fix
 Build 20 was signed with the verified production entitlement but owner test showed no iOS notification Settings entry and no device registration. Capacitor generates SceneDelegate; Apple does not call UIApplicationDelegate.applicationDidBecomeActive for scene-based apps. Request authorization from actual scene activation, launch observer, and native bridge, with a short foreground delay and bounded web registration retry after pending permission. TestFlight only. No Android, public website, billing or database change; no customer notification activation until physical owner test confirms delivery.
+
+
+
+## Build 22 — owner-only registration diagnostics, central bell
+Build 21 fresh simulator showed system notification prompt, and owner phone screenshot confirmed Settings permission, lock screen, Notification Centre, banners, sounds and badges enabled. Production database still had zero registered devices and zero queued tests. Build 22 records only safe registration stage enums for the verified owner in test mode; no notification content or device token is logged. Native callback selectors are injected directly inside AppDelegate, bridge fallback has a bounded timeout, foreground retries continue, and the exported IPA entitlement is verified before TestFlight upload. Existing central bell includes 17 activity types. No public release, no live customer push, no web or Android changes.

@@ -34,7 +34,7 @@ public class RavnNotificationsPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotific
     @objc func status(_ call: CAPPluginCall) {
         RavnNotificationsPlugin.requestSystemPermissionIfNeeded()
         UNUserNotificationCenter.current().getNotificationSettings { settings in
-            call.resolve(["permission": self.permission(settings.authorizationStatus)])
+            DispatchQueue.main.async { call.resolve(["permission": self.permission(settings.authorizationStatus), "registration": RavnNotificationsPlugin.registrationStage()]) }
         }
     }
     // The operating system, not the embedded webpage, owns permission.
@@ -57,22 +57,40 @@ public class RavnNotificationsPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotific
     }
     // Tokens are never written to disk or printed. Refresh through APNs on activation.
     private static var deviceToken: String?
+    private static var registrationFailure: Int?
+    private static var lastRegistrationRequest = Date.distantPast
+    private static func registrationStage() -> String {
+        if deviceToken != nil { return "apns_token_ready" }
+        if let error = registrationFailure { return error == 3000 ? "apns_failed_entitlement" : "apns_failed_other" }
+        if UIApplication.shared.isRegisteredForRemoteNotifications { return "apns_registered_no_token" }
+        return lastRegistrationRequest == .distantPast ? "apns_idle" : "apns_requesting"
+    }
+    private static func registerForApplePush() {
+        let elapsed = Date().timeIntervalSince(lastRegistrationRequest)
+        guard elapsed >= (deviceToken == nil ? 8 : 60) else { return }
+        lastRegistrationRequest = Date()
+        registrationFailure = nil
+        UIApplication.shared.registerForRemoteNotifications()
+    }
     static func receivedRemoteToken(_ data: Data) {
         DispatchQueue.main.async {
+            RavnNotificationsPlugin.registrationFailure = nil
             RavnNotificationsPlugin.deviceToken = data.map { String(format: "%02x", $0) }.joined()
         }
     }
-    static func failedRemoteRegistration() {
-        DispatchQueue.main.async { RavnNotificationsPlugin.deviceToken = nil }
+    static func failedRemoteRegistration(_ error: Error) {
+        let code = (error as NSError).code
+        DispatchQueue.main.async { RavnNotificationsPlugin.deviceToken = nil; RavnNotificationsPlugin.registrationFailure = code }
     }
     @objc func remoteToken(_ call: CAPPluginCall) {
         UNUserNotificationCenter.current().getNotificationSettings { settings in
             DispatchQueue.main.async {
                 guard self.permission(settings.authorizationStatus) == "granted",
                       let token = RavnNotificationsPlugin.deviceToken else {
-                    call.resolve(["ready": false]); return
+                    if self.permission(settings.authorizationStatus) == "granted" { RavnNotificationsPlugin.registerForApplePush() }
+                    call.resolve(["ready": false, "registration": RavnNotificationsPlugin.registrationStage()]); return
                 }
-                call.resolve(["ready": true, "token": token])
+                call.resolve(["ready": true, "token": token, "registration": "apns_token_ready"])
             }
         }
     }
@@ -89,7 +107,7 @@ public class RavnNotificationsPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotific
                         return
                     }
                     if settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional || settings.authorizationStatus == .ephemeral {
-                        UIApplication.shared.registerForRemoteNotifications()
+                        RavnNotificationsPlugin.registerForApplePush()
                         RavnNotificationsPlugin.asking = false
                         return
                     }
@@ -100,7 +118,7 @@ public class RavnNotificationsPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotific
                     center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
                         DispatchQueue.main.async {
                             RavnNotificationsPlugin.asking = false
-                            if granted { UIApplication.shared.registerForRemoteNotifications() }
+                            if granted { RavnNotificationsPlugin.registerForApplePush() }
                         }
                     }
                 }
@@ -133,3 +151,4 @@ public class RavnNotificationsPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotific
         if previousDelegate?.userNotificationCenter?(center, didReceive: response, withCompletionHandler: completionHandler) == nil { completionHandler() }
     }
 }
+

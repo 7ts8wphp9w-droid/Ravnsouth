@@ -14,13 +14,13 @@ def replace(path,old,new,count=1):
 # Apply the iOS UI, auth, billing and notification overlay, with strict assertions.
 import subprocess, sys
 subprocess.run([sys.executable,str(base/'ios-web-patches.py')],check=True)
-replace('ios/App/App.xcodeproj/project.pbxproj','CURRENT_PROJECT_VERSION = 1;','CURRENT_PROJECT_VERSION = 21;',2)
+replace('ios/App/App.xcodeproj/project.pbxproj','CURRENT_PROJECT_VERSION = 1;','CURRENT_PROJECT_VERSION = 22;',2)
 replace('ios/App/App.xcodeproj/project.pbxproj','MARKETING_VERSION = 1.0;','MARKETING_VERSION = 1.0.9;',2)
 # Sign the app with the production APNs entitlement (distribution profile verified in CI).
 project=base/'ios/App/App.xcodeproj/project.pbxproj'
 text=project.read_text()
-assert text.count('CURRENT_PROJECT_VERSION = 21;')==2
-text=text.replace('CURRENT_PROJECT_VERSION = 21;','CODE_SIGN_ENTITLEMENTS = App/App.entitlements;\n\t\t\t\tCURRENT_PROJECT_VERSION = 21;')
+assert text.count('CURRENT_PROJECT_VERSION = 22;')==2
+text=text.replace('CURRENT_PROJECT_VERSION = 22;','CODE_SIGN_ENTITLEMENTS = App/App.entitlements;\n\t\t\t\tCURRENT_PROJECT_VERSION = 22;')
 project.write_text(text)
 entitlements=base/'ios/App/App/App.entitlements'
 entitlements.write_bytes(plistlib.dumps({'aps-environment':'production'}))
@@ -70,12 +70,15 @@ def wire_callback(pattern, callback_name, statement, fallback):
     updated,n=re.subn(pattern,lambda m: m.group(0)+'\n        '+statement.format(arg=m.group(1)),source)
     if n==0:
         assert callback_name not in source, 'Unexpected native callback signature'
-        updated=source+'\n'+fallback+'\n'
+        # Put delegate selectors directly in the class, not an optional extension.
+        body=fallback.removeprefix('extension AppDelegate { ').removesuffix(' }')
+        updated,n=re.subn(r'(\n[ \t]*func applicationDidBecomeActive\()',lambda m:'\n    '+body+'\n'+m.group(0),source,count=1)
+        assert n==1, 'Cannot add native callback inside AppDelegate'
     else:
         assert n==1
     source=updated
 wire_callback(r'func application\(_ application: UIApplication,\s*didRegisterForRemoteNotificationsWithDeviceToken\s+(\w+): Data\)\s*\{','didRegisterForRemoteNotificationsWithDeviceToken','RavnNotificationsPlugin.receivedRemoteToken({arg})','extension AppDelegate { @objc func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) { RavnNotificationsPlugin.receivedRemoteToken(deviceToken) } }')
-wire_callback(r'func application\(_ application: UIApplication,\s*didFailToRegisterForRemoteNotificationsWithError\s+(\w+): Error\)\s*\{','didFailToRegisterForRemoteNotificationsWithError','RavnNotificationsPlugin.failedRemoteRegistration()','extension AppDelegate { @objc func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) { RavnNotificationsPlugin.failedRemoteRegistration() } }')
+wire_callback(r'func application\(_ application: UIApplication,\s*didFailToRegisterForRemoteNotificationsWithError\s+(\w+): Error\)\s*\{','didFailToRegisterForRemoteNotificationsWithError','RavnNotificationsPlugin.failedRemoteRegistration({arg})','extension AppDelegate { @objc func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) { RavnNotificationsPlugin.failedRemoteRegistration(error) } }')
 delegate.write_text(source)
 with delegate.open('a') as f:
     f.write('\n'+(base/'store-billing/RavnStoreBilling.swift').read_text())
@@ -86,4 +89,5 @@ s=story.read_text()
 s,n=re.subn(r'customClass="CAPBridgeViewController"(?: customModule="Capacitor")?', 'customClass="RavnBillingViewController" customModule="App" customModuleProvider="target"',s)
 assert n==1,s
 story.write_text(s)
-assert 'CURRENT_PROJECT_VERSION = 21;' in (base/'ios/App/App.xcodeproj/project.pbxproj').read_text()
+assert 'CURRENT_PROJECT_VERSION = 22;' in (base/'ios/App/App.xcodeproj/project.pbxproj').read_text()
+
