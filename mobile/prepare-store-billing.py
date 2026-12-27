@@ -57,6 +57,17 @@ assert n==1, 'Expected one native launch hook'
 scene=app/'SceneDelegate.swift'
 assert scene.exists(), 'Expected Capacitor scene lifecycle'
 scene_source=scene.read_text()
+# Capacitor 8.5+ creates its visible window in SceneDelegate. A storyboard
+# custom class alone silently leaves the active web view without our plugins.
+scene_source,n=re.subn(r'(window\?\.rootViewController\s*=\s*)CAPBridgeViewController\(\)',r'\1RavnBillingViewController()',scene_source)
+assert n==1, 'Expected exactly one programmatic Capacitor window root'
+# Prevent an obsolete scene storyboard from creating a second, unused bridge.
+scene_plist=app/'Info.plist'
+data=plistlib.loads(scene_plist.read_bytes())
+for configs in data.get('UIApplicationSceneManifest',{}).get('UISceneConfigurations',{}).values():
+    for cfg in configs:
+        cfg.pop('UISceneStoryboardFile',None)
+scene_plist.write_bytes(plistlib.dumps(data,sort_keys=False))
 scene_source,n=re.subn(r'(func sceneDidBecomeActive\(\s*_\s+\w+\s*:\s*UIScene\s*\)\s*\{)',r'\1\n        RavnNotificationsPlugin.requestSystemPermissionIfNeeded()',scene_source)
 if n==0:
     assert 'sceneDidBecomeActive' not in scene_source, 'Unexpected scene activation signature'

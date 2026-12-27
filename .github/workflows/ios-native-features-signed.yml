@@ -1,4 +1,4 @@
-name: Ravnsouth iOS build 23 — signed archive only
+name: Ravnsouth iOS build 23 — TestFlight candidate
 on:
   push:
     branches: [ios/native-features-build23-archive]
@@ -39,7 +39,18 @@ jobs:
           test ! -d android
           gem install xcodeproj -v 1.27.0 --no-document
           python native-features/prepare.py
-      - name: Provision exact extension and archive (no TestFlight upload)
+      - name: Prove live native bridge on an actual iPhone simulator
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          cp ios/App/App/AppDelegate.swift "$RUNNER_TEMP/AppDelegate-before-probe.swift"
+          python3 native-features/simulator-bridge-probe.py
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/native-bridge" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/simulator.log" 2>&1 || { tail -100 "$RUNNER_TEMP/simulator.log"; exit 1; }
+          python3 native-features/check-simulator-bridge.py "$RUNNER_TEMP/native-bridge/Build/Products/Debug-iphonesimulator/App.app"
+          cp "$RUNNER_TEMP/AppDelegate-before-probe.swift" ios/App/App/AppDelegate.swift
+          grep -F 'window?.rootViewController = RavnBillingViewController()' ios/App/App/SceneDelegate.swift
+          ! grep -F 'RavnSimulatorBridgeProbe' ios/App/App/AppDelegate.swift
+      - name: Provision exact extension and archive
         working-directory: mobile
         env:
           CERTIFICATE: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
@@ -102,5 +113,25 @@ jobs:
           assert 'fetch' in app['UIBackgroundModes']
           assert 'com.ravnsouth.repbook.refresh' in app['BGTaskSchedulerPermittedIdentifiers']
           assert widget['NSExtension']['NSExtensionPointIdentifier']=='com.apple.widgetkit-extension'
-          print('PASS: both signed targets and exported IPA checked, production APNs retained, no upload or App Review.')
+          print('PASS: both signed targets and exported IPA checked, production APNs retained, no App Review.')
           PYVERIFY
+      - name: Upload verified build 23 to TestFlight only
+        if: github.event_name == 'push' && github.sha == github.event.after
+        working-directory: mobile
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          HEAD_SHA=$(git ls-remote origin refs/heads/ios/native-features-build23-archive | cut -f1)
+          test "$HEAD_SHA" = "$GITHUB_SHA"
+          test -n "$ASC_KEY_ID" && test -n "$ASC_ISSUER_ID" && test -n "$ASC_KEY"
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          trap 'rm -f "$KEY_PATH"' EXIT
+          printf '%s\n' "$ASC_KEY" > "$KEY_PATH"
+          IPA=$(find build/export -maxdepth 1 -name '*.ipa' -print -quit)
+          test -n "$IPA"
+          xcrun altool --upload-app --type ios --file "$IPA" --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
