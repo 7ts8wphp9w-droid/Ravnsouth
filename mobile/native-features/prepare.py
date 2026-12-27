@@ -8,7 +8,7 @@ for file in ('RavnNativeFeatures.swift','RavnActivityAttributes.swift'):
     shutil.copyfile(base/file,features/file)
 widget=app/'RavnsouthLiveActivities';widget.mkdir(exist_ok=False)
 shutil.copyfile(base/'RavnLiveWidget.swift',widget/'RavnLiveWidget.swift')
-(widget/'Info.plist').write_bytes(plistlib.dumps({'CFBundleDisplayName':'Ravnsouth Live Activities','CFBundleIdentifier':'$(PRODUCT_BUNDLE_IDENTIFIER)','CFBundleExecutable':'$(EXECUTABLE_NAME)','CFBundlePackageType':'XPC!','CFBundleShortVersionString':'$(MARKETING_VERSION)','CFBundleVersion':'$(CURRENT_PROJECT_VERSION)','NSExtension':{'NSExtensionPointIdentifier':'com.apple.widgetkit-extension'}}))
+(widget/'Info.plist').write_bytes(plistlib.dumps({'CFBundleDisplayName':'Ravnsouth Live Activities','CFBundleName':'$(PRODUCT_NAME)','CFBundleInfoDictionaryVersion':'6.0','CFBundleDevelopmentRegion':'$(DEVELOPMENT_LANGUAGE)','CFBundleIdentifier':'$(PRODUCT_BUNDLE_IDENTIFIER)','CFBundleExecutable':'$(EXECUTABLE_NAME)','CFBundlePackageType':'XPC!','CFBundleShortVersionString':'$(MARKETING_VERSION)','CFBundleVersion':'$(CURRENT_PROJECT_VERSION)','NSExtension':{'NSExtensionPointIdentifier':'com.apple.widgetkit-extension'}}))
 p=app/'App/Info.plist';data=plistlib.loads(p.read_bytes());data['NSSupportsLiveActivities']=True
 data['BGTaskSchedulerPermittedIdentifiers']=list(dict.fromkeys(data.get('BGTaskSchedulerPermittedIdentifiers',[])+['com.ravnsouth.repbook.refresh']))
 data['UIBackgroundModes']=list(dict.fromkeys(data.get('UIBackgroundModes',[])+['fetch']))
