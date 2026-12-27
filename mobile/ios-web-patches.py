@@ -110,3 +110,7 @@ replace('member-entrance.js',"if(ticket===generation){pendingUser=null;render();
 replace('member-entrance.js',"const {error}=await community.client.auth.signOut({scope:'local'});","await window.iosNotifications?.unregister(); const {error}=await community.client.auth.signOut({scope:'local'});")
 replace('vault-social.3ef5f6b6.js',"const {error}=await community.client.auth.signOut({scope:'local'});","await window.iosNotifications?.unregister(); const {error}=await community.client.auth.signOut({scope:'local'});")
 replace('vault-social.3ef5f6b6.js',"     await community.client.auth.signOut({scope:'local'});","     await window.iosNotifications?.unregister(); await community.client.auth.signOut({scope:'local'});")
+
+# Extend the existing bell; no extra navigation or notification permission UI.
+import subprocess,sys
+subprocess.run([sys.executable,str(base/"central-bell-overlay.py")],check=True)
