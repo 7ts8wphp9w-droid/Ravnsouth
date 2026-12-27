@@ -553,17 +553,23 @@ function storyStrip({showPersonalMedia=true,showReels=false}={}){
  </div>`;
 }
 function manageMedia(kind){const items=kind==='story'?activeStories():data.posts.filter(x=>x.type==='reel'&&x.author==='me');if(!items.length){composer(kind);return}mediaActions(items[0])}
+function tagChallengeFist(match){
+ return `<button type="button" class="rep-tag-fist" data-vs="tag-match" data-id="${esc(match.challenge_id)}" aria-label="View Tag Challenge" title="View Tag Challenge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21v-5l-2.1-2.8a3 3 0 0 1-.6-1.8V7.5a1.5 1.5 0 0 1 3 0V5a1.5 1.5 0 0 1 3 0V3.8a1.5 1.5 0 0 1 3 0V5a1.5 1.5 0 0 1 3 0v1.8a1.5 1.5 0 0 1 3 0v4.5a4.5 4.5 0 0 1-1.2 3l-2.1 2.1V21Z"/><path d="M8.3 7.5V10m3-5V9m3-4v3.5m3-1.7v2.3M5.5 10.5l4.4-1.4a2 2 0 0 1 1.3 3.7l-1.5.6"/></svg></button>`;
+}
 function openMediaViewer(item, feedItems=null){
  const {id,type}=item;
  if(!mediaAvailable(item))return;
  const caption=type==='post'?postBodyText(item):item.text;
+ const tagViewer=type==='reel'&&item.arenaMode==='tag';
+ const tagMatch=tagViewer?tagMatches.get(item.reply||id):null;
  const dialog=openDialog(`${media(item)}
-  ${caption?`<p class="vs-post-text">${mentionText(caption)}</p>`:''}${tagLinks(item)}
+  ${caption?`<p class="vs-post-text">${mentionText(caption)}</p>`:''}${tagLinks(item,tagViewer)}
   ${type==='post'?postContext(item):''}
-  ${item.arenaMode&&(!item.reply||item.arenaMode==='reel'||tagMatches.has(item.reply))?challengeStatus(item):''}
+  ${!tagMatch&&item.arenaMode&&(!item.reply||item.arenaMode==='reel'||tagMatches.has(item.reply))?challengeStatus(item):''}
   ${type==='reel'&&item.author==='me'&&!item.arenaMode&&isVideoMedia(item)?'<button class="btn-outline" data-vs="tag-existing" data-id="'+esc(id)+'">Tag Challenge</button>':''}
   ${item.arenaMode&&!item.reply&&!results.has(id)&&!tagMatches.has(id)&&(item.arenaMode!=='tag'||item.tags.includes(community.identity()))?'<button class="btn" data-vs="respond" data-id="'+esc(id)+'">Enter challenge</button>':''}
   ${item.arenaMode&&!item.reply?data.posts.filter(x=>x.reply===id).map(x=>previewTile(x,'Entry by '+member(x.author).name+' · '+repTotal(likeCounts.get(x.id)||0))).join(''):''}
+  ${tagMatch?tagChallengeFist(tagMatch):''}
   ${postActions(item,'story-tools')}`,'View '+type);
  if(type==='post'&&item.author!=='me'&&data.posts.some(post=>post.id===id)){
   community.view(id).then(()=>refreshReelViewCount(id)).catch(error=>console.warn('View recording failed',error.message));
@@ -575,6 +581,7 @@ function openMediaViewer(item, feedItems=null){
  }
  dialog.classList.add('story-player');
  dialog.classList.add('reel-player');
+ if(tagViewer)dialog.classList.add('rep-tag-viewer');
  const video=dialog.querySelector('video');
  if(video){video.muted=type!=='reel';video.autoplay=true;video.loop=false}
  hydrate();
@@ -940,7 +947,7 @@ function bindMentions(dialog){
  dialog.querySelector('[data-mention-search]').addEventListener('input',event=>{const query=event.target.value.toLowerCase().replace(/^@/,'').trim();let count=0;dialog.querySelectorAll('[data-member-option]').forEach(label=>{const person=member(label.dataset.memberOption);label.hidden=!(person.name.toLowerCase().includes(query)||person.id.includes(query));if(!label.hidden)count++});dialog.querySelector('[data-no-mentions]').hidden=count>0});
  dialog.addEventListener('click',event=>{if(event.target.closest('a[href^="#/repbook/member/"]'))dialog.close()});
 }
-function tagLinks(item){const ids=cleanTags(item.tags);return ids.length?`<p class="vs-tags">With ${ids.map(id=>`<a href="#/repbook/member/${id}">@${esc(member(id).name)}</a>`).join(' ')}</p>`:''}
+function tagLinks(item,compact=false){const ids=cleanTags(item.tags);return ids.length?`<p class="vs-tags">${compact?'':'With '}${ids.map(id=>`<a href="#/repbook/member/${id}">@${esc(member(id).name)}</a>`).join(' ')}</p>`:''}
 function tagPicker(item,single=false){const ids=cleanTags(item?.tags);return `<fieldset class="vs-tag-picker"><legend>Tag people</legend><label class="rep-mention-search">Search members<input type="search" data-mention-search placeholder="Name or @username" autocomplete="off"></label><p data-no-mentions hidden>No matching members.</p><p class="mini">Choose members to tag. </p>${people.map(p=>`<label data-member-option="${p.id}"><input type="${single?'radio':'checkbox'}" name="taggedMember" value="${p.id}" ${ids.includes(p.id)?'checked':''}><span>${esc(p.name)}</span></label>`).join('')}</fieldset>`}
 
 function media(x){if(!x.media)return '';return editor.wrap(isVideoMedia(x)?`<video class="vs-media" data-media="${esc(x.media)}" controls playsinline preload="metadata" aria-label="Video by ${esc(member(x.author)?.name||s.name)}"></video>`:`<img class="vs-media" data-media="${esc(x.media)}" alt="${esc(x.text||'Member photo')}">`,x.effects)}

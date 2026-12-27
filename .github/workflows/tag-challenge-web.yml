@@ -1,0 +1,21 @@
+name: Tag Challenge web regression
+on:
+  push:
+    branches: [web/tag-challenge-1.0.10]
+    paths: ['vault-social.3ef5f6b6.js','repbook.1809c2f0.css','tests/tag-challenge-layout.cjs','.github/workflows/tag-challenge-web.yml']
+permissions:
+  contents: read
+jobs:
+  layout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: |
+          node --check vault-social.3ef5f6b6.js
+          npm install --no-save --package-lock=false playwright@1.58.2
+          npx playwright install --with-deps chromium
+          node tests/tag-challenge-layout.cjs
