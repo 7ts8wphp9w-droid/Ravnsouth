@@ -24,7 +24,7 @@ replace(f,".map(([url,label,glyph])=>`<a href=\"#${url}\" ${active===url||url===
 replace(f,'function scheduleExpiry(){',"""document.addEventListener('click',event=>{
  const link=event.target.closest('[data-ravn-open-section]');if(!link||event.defaultPrevented)return;
  const section=link.dataset.ravnOpenSection,expected=link.getAttribute('href').slice(1),member=community.identity();
- const ids=window.ravnBell.idsFor(section);
+ const ids=section==='feed'?[...window.ravnBell.idsFor('feed'),...window.ravnBell.idsFor('story')]:window.ravnBell.idsFor(section);
  setTimeout(()=>{if(community.identity()===member&&path()===expected)void window.ravnBell.markRead(ids)},0);
 });
 function scheduleExpiry(){""")
