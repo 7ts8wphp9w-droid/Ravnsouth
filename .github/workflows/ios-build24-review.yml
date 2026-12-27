@@ -1,0 +1,152 @@
+name: Ravnsouth iOS build 24 — Apple review
+on:
+  push:
+    branches: [ops/ios-build24-review]
+    paths: ['.github/workflows/ios-build24-review.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ravnsouth-ios-build24-review
+  cancel-in-progress: false
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm processing and submit exact existing version only
+        env:
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, pathlib, re, runpy, subprocess, tempfile, urllib.parse, urllib.request, urllib.error
+          SHA="41d0444636c901b4b6f22af4520a017df30267fa"
+          HOST="https://api.appstoreconnect.apple.com"
+          class Stop(Exception): pass
+          def check(ok,msg):
+              if not ok: raise Stop(msg)
+          def guard():
+              refs=subprocess.check_output(["git","ls-remote","--heads","origin"],text=True,stderr=subprocess.DEVNULL).splitlines()
+              check(any(r.split()==[SHA,"refs/heads/ios/section-counts-build24"] for r in refs),"SUPERSEDED: release candidate branch changed.")
+              for r in refs:
+                  if r.split()[-1].startswith("refs/heads/ios/"):
+                      m=re.search(r"build[-_]?(\d+)",r.split()[-1])
+                      check(not m or int(m.group(1))<=24,"SUPERSEDED: newer iOS candidate found.")
+          helper=runpy.run_path("mobile/tests/apple-push-signing.py")
+          class API:
+              def __init__(self,key):
+                  self.key=key
+                  self.opener=urllib.request.build_opener(helper["NoRedirect"]())
+              def call(self,path,params=None,method="GET",data=None):
+                  url=path if path.startswith("https://") else HOST+path
+                  u=urllib.parse.urlsplit(url)
+                  check(u.scheme=="https" and u.netloc=="api.appstoreconnect.apple.com","Unexpected Apple API host.")
+                  if params: url+="?"+urllib.parse.urlencode(params)
+                  resource=u.path.split("/")[2]
+                  print("Apple API:",method,resource,flush=True)
+                  req=urllib.request.Request(url,method=method,data=json.dumps(data).encode() if data is not None else None,headers={"Authorization":"Bearer "+helper["jwt"](self.key),"Content-Type":"application/json","Accept":"application/json"})
+                  try:
+                      with self.opener.open(req,timeout=35) as res:
+                          raw=res.read()
+                          return json.loads(raw) if raw else {}
+                  except urllib.error.HTTPError as e:
+                      print("BLOCKER: Apple API",method,resource,"HTTP",e.code)
+                      try:
+                          for item in json.loads(e.read()).get("errors",[]):
+                              code=item.get("code","")
+                              if re.fullmatch(r"[A-Z0-9_.]+",code): print("Apple error code:",code)
+                      except Exception: pass
+                      raise Stop("Apple declined the operation. Check App Store Connect for the required correction.") from None
+              def all(self,path,params=None):
+                  rows=[]
+                  for _ in range(20):
+                      result=self.call(path,params);rows.extend(result["data"])
+                      path=result.get("links",{}).get("next");params=None
+                      if not path: return rows
+                  raise Stop("Unexpected Apple response size.")
+          def link(kind,id): return {"data":{"type":kind,"id":id}}
+          def main(api):
+              guard()
+              apps=api.all("/v1/apps",{"filter[bundleId]":"com.ravnsouth.repbook"})
+              apps=[a for a in apps if a["attributes"].get("bundleId")=="com.ravnsouth.repbook"]
+              check(len(apps)==1,"Exact Ravnsouth app not found.")
+              app=apps[0]["id"]
+              def candidate():
+                  r=api.call("/v1/builds",{"filter[app]":app,"include":"preReleaseVersion","sort":"-uploadedDate","limit":100})
+                  pre={p["id"]:p["attributes"] for p in r.get("included",[]) if p["type"]=="preReleaseVersions"}
+                  found=[]
+                  for b in r["data"]:
+                      p=pre.get(b.get("relationships",{}).get("preReleaseVersion",{}).get("data",{}).get("id"),{})
+                      if p.get("platform")!="IOS": continue
+                      v=p.get("version","");n=b["attributes"].get("version","")
+                      if re.fullmatch(r"\d+\.\d+\.\d+",v): check(tuple(map(int,v.split(".")))<=(1,0,9),"SUPERSEDED: newer iOS marketing version.")
+                      if v=="1.0.9" and n.isdigit(): check(int(n)<=24,"SUPERSEDED: newer iOS build.")
+                      if v=="1.0.9" and n=="24": found.append(b)
+                  check(len(found)==1,"Exact build 24 not yet visible in Apple processing.")
+                  b=found[0]
+                  state=b["attributes"].get("processingState")
+                  check(state in {"VALID","PROCESSING","FAILED","INVALID"},"Unknown Apple processing status.")
+                  print("Build 24 processing:",state,flush=True)
+                  check(state=="VALID","Apple has not successfully completed processing build 24.")
+                  check(b["attributes"].get("expired") is False,"Build expiry could not be verified.")
+                  return b
+              b=candidate();bid=b["id"]
+              print("PASS: exact iOS 1.0.9 build 24 fully processed (VALID).",flush=True)
+              check(b["attributes"].get("usesNonExemptEncryption") is False,"Export compliance not confirmed; no declaration changed.")
+              versions=api.all("/v1/apps/"+app+"/appStoreVersions",{"filter[platform]":"IOS","filter[versionString]":"1.0.9"})
+              versions=[v for v in versions if v["attributes"].get("versionString")=="1.0.9" and v["attributes"].get("platform")=="IOS"]
+              check(len(versions)==1,"No unique existing iOS 1.0.9 App Store version; prepare version metadata in App Store Connect.")
+              version=versions[0];vid=version["id"];attrs=version["attributes"]
+              state=attrs.get("appVersionState") or attrs.get("appStoreState")
+              check(isinstance(state,str) and re.fullmatch(r"[A-Z_]+",state),"Apple version state unavailable.")
+              print("App Store version state:",state,flush=True)
+              release=(attrs.get("releaseType"),attrs.get("earliestReleaseDate"))
+              def selected():
+                  data=api.call("/v1/appStoreVersions/"+vid+"/relationships/build").get("data")
+                  return data.get("id") if data else None
+              attached=selected()
+              if state in {"WAITING_FOR_REVIEW","IN_REVIEW","PENDING_DEVELOPER_RELEASE","PENDING_APPLE_RELEASE","READY_FOR_DISTRIBUTION","READY_FOR_SALE","PROCESSING_FOR_DISTRIBUTION"}:
+                  check(attached==bid,"Different build already in review or distribution; no changes.")
+                  print("PASS: exact build already submitted; version state:",state)
+                  return
+              check(state in {"PREPARE_FOR_SUBMISSION","READY_FOR_REVIEW","DEVELOPER_REJECTED","METADATA_REJECTED","REJECTED"},"Version not safely editable.")
+              subs=api.all("/v1/apps/"+app+"/reviewSubmissions")
+              active=[s for s in subs if s["attributes"].get("platform")=="IOS" and s["attributes"].get("state") in {"READY_FOR_REVIEW","WAITING_FOR_REVIEW","IN_REVIEW","UNRESOLVED_ISSUES","CANCELING","COMPLETING"}]
+              check(len(active)<=1 and all(s["attributes"]["state"]=="READY_FOR_REVIEW" for s in active),"Existing active iOS submission; no unrelated changes.")
+              sub=active[0] if active else None
+              def items(sid): return api.all("/v1/reviewSubmissions/"+sid+"/items",{"include":"appStoreVersion"})
+              def same(i): return i.get("relationships",{}).get("appStoreVersion",{}).get("data",{}).get("id")==vid
+              existing=items(sub["id"]) if sub else []
+              check(not existing or (len(existing)==1 and same(existing[0])),"Existing draft has unrelated review items; left unchanged.")
+              guard();check(candidate()["id"]==bid,"Candidate changed.")
+              if attached!=bid: api.call("/v1/appStoreVersions/"+vid+"/relationships/build",method="PATCH",data=link("builds",bid))
+              check(selected()==bid,"Build attachment not verified.")
+              print("PASS: build 24 attached to existing 1.0.9 version.",flush=True)
+              if not sub:
+                  sub=api.call("/v1/reviewSubmissions",method="POST",data={"data":{"type":"reviewSubmissions","attributes":{"platform":"IOS"},"relationships":{"app":link("apps",app)}}})["data"]
+              sid=sub["id"];existing=items(sid)
+              check(not existing or (len(existing)==1 and same(existing[0])),"Draft contains unrelated items; no submission.")
+              if not existing:
+                  api.call("/v1/reviewSubmissionItems",method="POST",data={"data":{"type":"reviewSubmissionItems","relationships":{"reviewSubmission":link("reviewSubmissions",sid),"appStoreVersion":link("appStoreVersions",vid)}}})
+              existing=items(sid)
+              check(len(existing)==1 and same(existing[0]),"Draft exact version not verified.")
+              fresh=api.call("/v1/appStoreVersions/"+vid)["data"]["attributes"]
+              check((fresh.get("releaseType"),fresh.get("earliestReleaseDate"))==release,"Release controls changed externally.")
+              check(selected()==bid,"Selected build changed.")
+              guard();check(candidate()["id"]==bid,"Candidate changed.")
+              api.call("/v1/reviewSubmissions/"+sid,method="PATCH",data={"data":{"type":"reviewSubmissions","id":sid,"attributes":{"submitted":True}}})
+              status=api.call("/v1/reviewSubmissions/"+sid)["data"]["attributes"].get("state")
+              check(status in {"WAITING_FOR_REVIEW","IN_REVIEW","COMPLETE","COMPLETING"},"Submission request made, but review acceptance not yet independently verified.")
+              print("PASS: exact build 24 submitted to Apple App Review; state:",status,flush=True)
+          try:
+              with tempfile.TemporaryDirectory() as d:
+                  key=pathlib.Path(d)/"key.p8";key.write_text(os.environ["ASC_KEY"].replace("\\n","\n"));key.chmod(0o600)
+                  main(API(key))
+          except Stop as e:
+              print("RESULT:",str(e),flush=True);raise SystemExit(1)
+          except Exception as e:
+              print("RESULT: safe error type:",type(e).__name__,flush=True);raise SystemExit(1)
+          PY
