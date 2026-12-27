@@ -33,6 +33,7 @@ class Apple:
         u=urllib.parse.urlsplit(url)
         assert u.scheme=="https" and u.netloc=="api.appstoreconnect.apple.com"
         if params: url+="?"+urllib.parse.urlencode(params)
+        print("Apple API stage:", "POST" if body is not None else "GET", urllib.parse.urlsplit(url).path.split("/")[2], flush=True)
         request=urllib.request.Request(url,headers={"Authorization":"Bearer "+self.token,"Accept":"application/json","Content-Type":"application/json"},data=json.dumps(body).encode() if body is not None else None,method="POST" if body is not None else "GET")
         with self.opener.open(request,timeout=35) as res: return json.load(res)
     def all(self,path,params=None):
@@ -60,13 +61,13 @@ def main():
         validate_profile(old,old,False)
         key=folder/"asc.p8";key.write_text(os.environ["ASC_KEY"].replace("\\n","\n"));key.chmod(0o600)
         a=Apple(jwt(key))
-        bundles=a.all("/v1/bundleIds",{"filter[identifier]":BUNDLE,"limit":"100"})
+        bundles=a.all("/v1/bundleIds",{"limit":"50"})
         rows=[r for r in bundles if r["attributes"]["identifier"]==BUNDLE]
         assert len(rows)==1,"Exact bundle identifier not unique"
         bundle=rows[0]["id"]
-        certificates=a.all("/v1/certificates",{"filter[certificateType]":"DISTRIBUTION,IOS_DISTRIBUTION","limit":"200","fields[certificates]":"certificateContent,certificateType,activated,expirationDate"})
+        certificates=a.all("/v1/certificates",{"limit":"50"})
         wanted=set(old["DeveloperCertificates"])
-        matching=[c for c in certificates if c["attributes"].get("certificateContent") and base64.b64decode(c["attributes"]["certificateContent"]) in wanted and c["attributes"].get("activated",True)]
+        matching=[c for c in certificates if c["attributes"].get("certificateContent") and base64.b64decode(c["attributes"]["certificateContent"]) in wanted and c["attributes"].get("activated",True) and c["attributes"].get("certificateType") in ("DISTRIBUTION","IOS_DISTRIBUTION")]
         assert len(matching)==1,"Existing distribution certificate was not uniquely matched"
         cert=matching[0]["id"]
         caps=a.all("/v1/bundleIds/"+bundle+"/bundleIdCapabilities",{"limit":"200"})
@@ -77,14 +78,14 @@ def main():
             enabled=any(r["attributes"].get("capabilityType")=="PUSH_NOTIFICATIONS" for r in caps)
         assert enabled,"Push Notifications capability not enabled"
         print("Push Notifications capability verified on exact Ravnsouth bundle ID.")
-        profiles=a.all("/v1/bundleIds/"+bundle+"/profiles",{"limit":"200","fields[profiles]":"name,profileState,profileType,profileContent"})
+        profiles=a.all("/v1/bundleIds/"+bundle+"/profiles",{"limit":"50"})
         profiles=[r for r in profiles if r["attributes"].get("name")==PROFILE_NAME]
         assert len(profiles)<=1,"Duplicate named profiles; stop for manual review"
         if not profiles and args.enable_and_create:
             created=a.call("/v1/profiles",body={"data":{"type":"profiles","attributes":{"name":PROFILE_NAME,"profileType":"IOS_APP_STORE"},"relationships":{"bundleId":{"data":{"type":"bundleIds","id":bundle}},"certificates":{"data":[{"type":"certificates","id":cert}]}}}})
             profiles=[created["data"]]
         assert len(profiles)==1,"Dedicated APNs profile not found"
-        p=a.call("/v1/profiles/"+profiles[0]["id"],{"fields[profiles]":"name,profileState,profileType,profileContent"})["data"]["attributes"]
+        p=a.call("/v1/profiles/"+profiles[0]["id"],{})["data"]["attributes"]
         assert p["profileState"]=="ACTIVE" and p["profileType"]=="IOS_APP_STORE","Profile is not active App Store distribution"
         raw=base64.b64decode(p["profileContent"])
         new=decode_profile(raw,folder,"new.mobileprovision")
@@ -96,7 +97,15 @@ def main():
 if __name__=="__main__":
     try:main()
     except urllib.error.HTTPError as e:
-        print("Apple API request failed with HTTP",e.code,"(response intentionally omitted)")
+        print("Apple API request failed with HTTP",e.code)
+        try:
+            import re
+            for item in json.loads(e.read()).get("errors",[]):
+                code=item.get("code","")
+                parameter=item.get("source",{}).get("parameter","")
+                if re.fullmatch(r"[A-Z0-9_.]+",code): print("Apple error code:",code)
+                if re.fullmatch(r"[a-zA-Z0-9_\[\],.-]+",parameter): print("Apple parameter:",parameter)
+        except Exception: pass
         raise SystemExit(1)
     except (AssertionError,KeyError,ValueError,subprocess.CalledProcessError) as e:
         print("APNs signing verification failed:",str(e) if isinstance(e,AssertionError) else type(e).__name__)
