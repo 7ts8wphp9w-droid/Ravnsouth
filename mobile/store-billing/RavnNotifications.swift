@@ -46,15 +46,70 @@ public class RavnNotificationsPlugin: CAPPlugin, CAPBridgedPlugin, UNUserNotific
                     guard settings.authorizationStatus == .notDetermined,
                           UIApplication.shared.applicationState == .active else {
                         RavnNotificationsPlugin.asking = false
+                        #if RAVN_NOTIFICATION_PROBE
+                        RavnNotificationsPlugin.offerDiagnosticIfAllowed()
+                        #endif
                         return
                     }
-                    center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in
-                        DispatchQueue.main.async { RavnNotificationsPlugin.asking = false }
+                    center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+                        DispatchQueue.main.async {
+                            RavnNotificationsPlugin.asking = false
+                            #if RAVN_NOTIFICATION_PROBE
+                            if granted { RavnNotificationsPlugin.offerDiagnosticIfAllowed() }
+                            #endif
+                        }
                     }
                 }
             }
         }
     }
+
+    #if RAVN_NOTIFICATION_PROBE
+    // Only compiled into the isolated TestFlight diagnostic build, never the
+    // public release candidate. A user must explicitly schedule the test.
+    private static var diagnosticOffered = false
+    private static func offerDiagnosticIfAllowed() {
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            guard settings.authorizationStatus == .authorized ||
+                  settings.authorizationStatus == .provisional else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                guard UIApplication.shared.applicationState == .active,
+                      !RavnNotificationsPlugin.diagnosticOffered else { return }
+                let windows = UIApplication.shared.connectedScenes
+                    .compactMap { $0 as? UIWindowScene }
+                    .filter { $0.activationState == .foregroundActive }
+                    .flatMap { $0.windows }
+                guard let root = windows.first(where: { $0.isKeyWindow })?.rootViewController,
+                      root.viewIfLoaded?.window != nil,
+                      root.presentedViewController == nil else { return }
+                RavnNotificationsPlugin.diagnosticOffered = true
+                let dialog = UIAlertController(
+                    title: "iPhone notification test",
+                    message: "Schedule one real iOS notification for 20 seconds from now. Tap Schedule test, then return to the Home Screen and lock your iPhone. This verifies device alerts, not remote push.",
+                    preferredStyle: .alert
+                )
+                dialog.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+                dialog.addAction(UIAlertAction(title: "Schedule test", style: .default) { _ in
+                    let content = UNMutableNotificationContent()
+                    content.title = "Ravnsouth notification test"
+                    content.body = "This is a test of your iPhone notification alerts."
+                    content.sound = .default
+                    let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 20, repeats: false)
+                    let request = UNNotificationRequest(identifier: "ravnsouth.local.activity.diagnostic", content: content, trigger: trigger)
+                    UNUserNotificationCenter.current().add(request) { error in
+                        guard error != nil else { return }
+                        DispatchQueue.main.async {
+                            let failure = UIAlertController(title: "Test was not scheduled", message: "Check iPhone notification permissions and try again after reopening Ravnsouth.", preferredStyle: .alert)
+                            failure.addAction(UIAlertAction(title: "OK", style: .default))
+                            if root.presentedViewController == nil { root.present(failure, animated: true) }
+                        }
+                    }
+                })
+                root.present(dialog, animated: true)
+            }
+        }
+    }
+    #endif
     @objc func alert(_ call: CAPPluginCall) {
         let center = UNUserNotificationCenter.current()
         center.getNotificationSettings { settings in
