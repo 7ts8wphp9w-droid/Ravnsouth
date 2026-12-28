@@ -1,0 +1,29 @@
+name: Test isolated Apple Node verifier and relay
+on:
+  push:
+    branches: [ops/apple-node-verifier-20261228]
+    paths: ['native-billing/apple-node-verifier/**','.github/workflows/apple-node-verifier-check.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: 'v2.x'
+      - name: Pinned Node receipt verifier tests
+        working-directory: native-billing/apple-node-verifier
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm test
+      - name: Typecheck candidate relay only
+        working-directory: native-billing/apple-node-verifier
+        run: deno check supabase-relay-candidate.ts
+      - name: Confirm existing entitlement tests
+        run: node --test native-billing/backend/tests/apple-verification.test.ts
