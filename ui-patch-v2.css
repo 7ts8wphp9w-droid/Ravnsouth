@@ -1,0 +1,22 @@
+/* Ravnsouth UI patch schema 2. Only pre-authored presentational variants.
+   Standard values deliberately match the approved UI; none of these rules
+   changes visibility, permissions, actions, counts, billing or rewards. */
+html[data-ravn-counter-tone="muted"] :is(.ravn-section-count,.ravn-chat-count,.dm-badge,.dm-count) {
+  background:#624e6d;color:#f4e8f7;border-color:#2f2336;box-shadow:0 1px 3px #0005;
+}
+html[data-ravn-counter-tone="brighter"] :is(.ravn-section-count,.ravn-chat-count,.dm-badge,.dm-count) {
+  background:#926ca5;color:#fff;border-color:#35263d;box-shadow:0 1px 4px #0005;
+}
+html[data-ravn-glass-tone="soft"] :is(.repbook-section .rep-top .rep-header-actions .rep-glass:not(.rep-ai-link),.repbook-section .rep-top + nav.vs-nav.rep-dock a,.dm-shell .dm-head-actions .dm-glass,.dm-shell nav.vs-nav.rep-dock a):not([aria-current=page]):not(:focus-visible) {
+  filter:brightness(.91);
+}
+html[data-ravn-glass-tone="brighter"] :is(.repbook-section .rep-top .rep-header-actions .rep-glass:not(.rep-ai-link),.repbook-section .rep-top + nav.vs-nav.rep-dock a,.dm-shell .dm-head-actions .dm-glass,.dm-shell nav.vs-nav.rep-dock a):not([aria-current=page]):not(:focus-visible) {
+  filter:brightness(1.10);
+}
+html[data-ravn-people-spacing="compact"] .rep-people-directory .rep-people-list {gap:7px}
+html[data-ravn-people-spacing="relaxed"] .rep-people-directory .rep-people-list {gap:12px}
+@media(max-width:350px){
+  html[data-ravn-people-spacing="relaxed"] .rep-people-directory .rep-people-list {gap:10px}
+}
+html[data-ravn-reel-controls="compact"] #vs-dialog.story-player .story-tools:has(.rep-view-count) {gap:clamp(2px,1vw,6px)}
+html[data-ravn-feed-text="large"] .repbook-social .vs-post .vs-post-text {font-size:16px;line-height:1.65}

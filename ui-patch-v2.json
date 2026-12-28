@@ -1,0 +1,33 @@
+{
+  "schema": 2,
+  "web": {
+    "tagSpacing": "standard",
+    "tagFist": "standard",
+    "tagGlass": "standard",
+    "counterTone": "standard",
+    "glassTone": "standard",
+    "peopleSpacing": "standard",
+    "reelControls": "standard",
+    "feedText": "standard"
+  },
+  "ios": {
+    "tagSpacing": "standard",
+    "tagFist": "standard",
+    "tagGlass": "standard",
+    "counterTone": "standard",
+    "glassTone": "standard",
+    "peopleSpacing": "standard",
+    "reelControls": "standard",
+    "feedText": "standard"
+  },
+  "android": {
+    "tagSpacing": "standard",
+    "tagFist": "standard",
+    "tagGlass": "standard",
+    "counterTone": "standard",
+    "glassTone": "standard",
+    "peopleSpacing": "standard",
+    "reelControls": "standard",
+    "feedText": "standard"
+  }
+}
