@@ -21,3 +21,10 @@
 
 ## Explicit scope
 This branch is prepared but not live. All current production accounts and subscriptions remain unchanged. No genuine Stripe payment, app-store receipt verification or authenticated native purchase flow has been executed.
+
+## QA evidence — 28 December 2026
+- Live access audit: all 16 ordinary, verified members without a paid coach entitlement were denied Jack, Jill and the owner-only test AI endpoint by the server-side entitlement checks. No AI calls or credit consumption.
+- 17 database scenarios passed in temporary tables using staged access logic: grandfathering, pre-launch behaviour, unpaid and unverified blocking, sandbox/production separation, repeat pending checkout, cross-provider pending checkout, mismatched account, replay/idempotency, paid unlock, refund revocation, expired retry, app-receipt simulation and duplicate prevention. Synthetic receipts only; no live member records affected.
+- Isolated Stripe sandbox card Checkout completed: one-time GBP 4.99, session complete, payment paid, PaymentIntent succeeded, livemode=false. This confirms Stripe's test checkout, not deployment or signed webhook-to-member activation. Return route currently lands on the public site because the staged join flow is not live.
+- Production read-back after testing: launch_at remains NULL; production entry receipt count is zero. No real charges or production access changes.
+- Remaining blockers: actual shipped app paid-download proof and account linkage; signed webhook integration test; direct member-data/API and storage access tests; then coordinated activation. Do not activate or merge before these pass.
