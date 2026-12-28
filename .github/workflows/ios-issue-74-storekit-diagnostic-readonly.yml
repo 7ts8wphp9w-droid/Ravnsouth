@@ -91,6 +91,9 @@ jobs:
               apps,_=rows('/v1/apps',{'filter[bundleId]':'com.ravnsouth.repbook'})
               print('Exact app bundle match:',len(apps)==1)
               assert len(apps)==1
+              versions,_=rows('/v1/apps/'+apps[0]['id']+'/appStoreVersions',{'filter[platform]':'IOS','limit':'100'})
+              for v in versions:
+                  va=v['attributes']; print('iOS version',va.get('versionString'),enum(va.get('appVersionState') or va.get('appStoreState')))
               groups,_=rows('/v1/apps/'+apps[0]['id']+'/subscriptionGroups',{'limit':'200'})
               subscriptions=[]
               for group in groups:
