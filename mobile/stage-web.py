@@ -2,14 +2,14 @@
 import subprocess, pathlib, re, shutil
 base=pathlib.Path(__file__).resolve().parent
 repo=base.parent
-release="fd1eebd2e4b87e1493709607a7e3d6cd66e71727"
+release="963544601235f90e6374ffe9ab120ca6a8c9488a"
 web=base/'www'
 if web.exists(): shutil.rmtree(web)
 web.mkdir()
 paths=subprocess.check_output(['git','-C',str(repo),'ls-tree','-r','--name-only','-z',release]).decode().split('\0')
 count=0
 for name in paths:
-    if not (name == 'ui-patch-v1.json' or name.startswith(('assets/','vendor/')) or ('/' not in name and re.search(r'\.(html|css|js|png|webmanifest|svg|ico)$',name))): continue
+    if not (name == 'ui-patch-v2.json' or name.startswith(('assets/','vendor/')) or ('/' not in name and re.search(r'\.(html|css|js|png|webmanifest|svg|ico)$',name))): continue
     dst=web/name
     dst.parent.mkdir(parents=True,exist_ok=True)
     dst.write_bytes(subprocess.check_output(['git','-C',str(repo),'show',f'{release}:{name}']))
@@ -24,7 +24,8 @@ assert 'id="verify-email-form"' in (web/'member-entrance.js').read_text()
 assert 'grid-template-columns:repeat(2,minmax(0,1fr))' in (web/'repbook.1809c2f0.css').read_text()
 assert 'class="rep-tag-fist"' in (web/'vault-social.3ef5f6b6.js').read_text()
 assert '#vs-dialog.story-player.rep-tag-viewer' in (web/'repbook.1809c2f0.css').read_text()
-assert (web/'ui-patch-v1.js').is_file()
-assert (web/'ui-patch-v1.json').is_file()
-assert 'ui-patch-v1.js?v=1' in (web/'index.html').read_text()
+assert (web/'ui-patch-v2.js').is_file()
+assert (web/'ui-patch-v2.json').is_file()
+assert (web/'ui-patch-v2.css').is_file()
+assert 'ui-patch-v2.js?v=2' in (web/'index.html').read_text()
 print(f'Staged {count} web assets from {release} (1.0.10)')

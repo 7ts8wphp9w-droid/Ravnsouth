@@ -34,8 +34,8 @@ jobs:
           pip install Pillow==13.0.0
           npm ci
           python stage-web.py
-          git show fd1eebd2e4b87e1493709607a7e3d6cd66e71727:tests/ui-patch-v1.cjs > "$RUNNER_TEMP/ui-patch-v1.cjs"
-          node "$RUNNER_TEMP/ui-patch-v1.cjs" www
+          git show 963544601235f90e6374ffe9ab120ca6a8c9488a:tests/ui-patch-v2.cjs > "$RUNNER_TEMP/ui-patch-v2.cjs"
+          node "$RUNNER_TEMP/ui-patch-v2.cjs" www
           npx cap add android
           python prepare-store-billing.py
           for script in www/*.js; do node --check "$script"; done
@@ -57,7 +57,7 @@ jobs:
           grep -F 'versionName "1.0.10"' android/app/build.gradle
           grep -F 'android.permission.POST_NOTIFICATIONS' android/app/src/main/AndroidManifest.xml
           grep -F 'registerPlugin(RavnNotificationsPlugin.class)' android/app/src/main/java/com/ravnsouth/repbook/MainActivity.java
-          for asset in member-billing.js android-notifications.js android-safe-area.css android-pull-refresh.js central-bell.js section-counts.css release.js ui-patch-v1.js; do
+          for asset in member-billing.js android-notifications.js android-safe-area.css android-pull-refresh.js central-bell.js section-counts.css release.js ui-patch-v2.js ui-patch-v2.css; do
             cmp "www/$asset" "android/app/src/main/assets/public/$asset"
           done
           grep -F 'window.ravnRelease = "1.0.10";' android/app/src/main/assets/public/release.js
