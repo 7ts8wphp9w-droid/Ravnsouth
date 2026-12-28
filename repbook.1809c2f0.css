@@ -840,3 +840,16 @@ body.gateway-active{margin:0;background:#030304;color:#f7f2fa;color-scheme:dark}
 #vs-dialog.rep-tag-viewer .rep-tag-fist>svg {width:25px;height:25px;pointer-events:none}
 #vs-dialog.rep-tag-viewer .rep-tag-fist:focus-visible {outline:2px solid #dfb9f2;outline-offset:2px}
 #vs-dialog.rep-tag-viewer .rep-viewer-details>.story-tools {padding-block:0 2px}
+
+/* Data-only visual patch variants, scoped to the existing Tag Challenge viewer. */
+html[data-ravn-tag-spacing="compact"] #vs-dialog.rep-tag-viewer .rep-viewer-details>.vs-tags {margin-bottom:2px;padding-inline:9px}
+html[data-ravn-tag-spacing="compact"] #vs-dialog.rep-tag-viewer .rep-tag-fist {margin-top:0;margin-left:12px}
+html[data-ravn-tag-spacing="relaxed"] #vs-dialog.rep-tag-viewer .rep-viewer-details>.vs-tags {margin-bottom:9px;padding-inline:12px}
+html[data-ravn-tag-spacing="relaxed"] #vs-dialog.rep-tag-viewer .rep-tag-fist {margin-top:8px;margin-left:12px}
+html[data-ravn-tag-fist="large"] #vs-dialog.rep-tag-viewer .rep-tag-fist {width:48px;height:48px;min-width:48px;min-height:48px}
+html[data-ravn-tag-fist="large"] #vs-dialog.rep-tag-viewer .rep-tag-fist>svg {width:27px;height:27px}
+html[data-ravn-tag-glass="soft"] #vs-dialog.rep-tag-viewer .rep-tag-fist {
+ color:#e1d0eb;border-color:#9d91a37a;border-top-color:#c9b8d28c;
+ background:radial-gradient(ellipse at 30% 10%,#a89ab326,transparent 70%),linear-gradient(145deg,#393240b3,#1a171ed9);
+ box-shadow:inset 0 1px 3px #ddd0eb25,inset 0 -2px 6px #9d86a315;
+}

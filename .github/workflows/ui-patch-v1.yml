@@ -1,0 +1,24 @@
+name: Ravnsouth UI patch validation
+on:
+  push:
+    branches: [web/ui-patch-v1]
+  pull_request:
+    branches: [main]
+    paths: ['ui-patch-v1.*','repbook.1809c2f0.css','index.html','tests/ui-patch-v1.cjs','tests/tag-challenge-layout.cjs']
+permissions:
+  contents: read
+jobs:
+  validation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: |
+          node --check ui-patch-v1.js
+          node --test tests/ui-patch-v1.cjs
+          npm install --no-save --package-lock=false playwright@1.58.2
+          npx playwright install --with-deps chromium
+          node tests/tag-challenge-layout.cjs

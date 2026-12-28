@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "web": {
+    "tagSpacing": "standard",
+    "tagFist": "standard",
+    "tagGlass": "standard"
+  },
+  "ios": {
+    "tagSpacing": "standard",
+    "tagFist": "standard",
+    "tagGlass": "standard"
+  },
+  "android": {
+    "tagSpacing": "standard",
+    "tagFist": "standard",
+    "tagGlass": "standard"
+  }
+}
