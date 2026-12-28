@@ -1,0 +1,126 @@
+name: Ravnsouth fill missing draft price metadata
+on:
+  push:
+    branches: [ops/ios-subscription-review-assets-20261228]
+    paths: ['.github/workflows/ios-subscription-price-metadata-20261228.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet PyJWT cryptography
+      - name: Apply Apple equalized price entries only where missing; keep availability UK only
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+        run: |
+          python - <<'PY'
+          import json,os,re,time,jwt,urllib.parse,urllib.request,urllib.error,collections
+          host='https://api.appstoreconnect.apple.com'
+          token=jwt.encode({'iss':os.environ['ASC_ISSUER_ID'],'iat':int(time.time()),'exp':int(time.time())+650,'aud':'appstoreconnect-v1'},os.environ['ASC_KEY'],algorithm='ES256',headers={'kid':os.environ['ASC_KEY_ID']})
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**k):return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def get(path,params=None):
+              url=(host+path if path.startswith('/') else path)+('?' + urllib.parse.urlencode(params) if params else '')
+              u=urllib.parse.urlsplit(url);assert u.scheme=='https' and u.netloc=='api.appstoreconnect.apple.com'
+              with opener.open(urllib.request.Request(url,headers={'Authorization':'Bearer '+token}),timeout=30) as r:return json.load(r)
+          def rows(path,params=None):
+              items=[];included=[]
+              while path:
+                  x=get(path,params);params=None;items.extend(x['data']);included.extend(x.get('included',[]));path=x.get('links',{}).get('next')
+              return items,included
+          def patch(path, data):
+              url=host+path
+              req=urllib.request.Request(url,data=json.dumps(data).encode(),method='PATCH',headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'})
+              try:
+                  with opener.open(req,timeout=30) as r:return json.load(r)
+              except urllib.error.HTTPError as e:
+                  try:errors=json.loads(e.read()).get('errors',[])
+                  except Exception:errors=[]
+                  print('PATCH failed',e.code,[(x.get('code'),x.get('title'),(x.get('source') or {}).get('pointer')) for x in errors],flush=True)
+                  raise RuntimeError('Apple rejected subscription settings change') from None
+          from decimal import Decimal
+          aid='6849974393'
+          app=get('/v1/apps/'+aid)['data']
+          assert app['attributes']['bundleId']=='com.ravnsouth.repbook'
+          expected={'jack':'4.99','jill':'4.99','both':'7.99','programmes':'9.99','premium':'19.99'}
+          names={k:'com.ravnsouth.'+k+'.monthly' for k in expected}
+          groups,_=rows('/v1/apps/'+aid+'/subscriptionGroups',{'limit':200})
+          products={}
+          for g in groups:
+              ss,_=rows('/v1/subscriptionGroups/'+g['id']+'/subscriptions',{'limit':200})
+              for s in ss:
+                  if s['attributes'].get('productId') in names.values():
+                      assert s['attributes']['productId'] not in products
+                      products[s['attributes']['productId']]=s['id']
+          assert set(products)==set(names.values())
+          def relationship(item,name):
+              return (item.get('relationships',{}).get(name,{}).get('data') or {}).get('id')
+          def prices(sid):
+              ps,inc=rows('/v1/subscriptions/'+sid+'/prices',{'include':'subscriptionPricePoint,territory','limit':200})
+              pts={x['id']:x for x in inc if x['type']=='subscriptionPricePoints'}
+              result={}
+              for p in ps:
+                  a=p['attributes']; point=relationship(p,'subscriptionPricePoint'); pp=pts[point]
+                  t=relationship(p,'territory') or relationship(pp,'territory')
+                  assert t and t not in result and a.get('planType')=='UPFRONT' and not a.get('startDate')
+                  result[t]=(point,Decimal(pp['attributes']['customerPrice']))
+              return result
+          def uk_only(sid):
+              av,_=rows('/v1/subscriptions/'+sid+'/planAvailabilities',{'limit':200})
+              assert len(av)==1 and av[0]['attributes']['planType']=='UPFRONT'
+              assert av[0]['attributes']['availableInNewTerritories']==False
+              ts,_=rows('/v1/subscriptionPlanAvailabilities/'+av[0]['id']+'/availableTerritories',{'limit':200})
+              assert {t['id'] for t in ts}=={'GBR'}
+          premium=products[names['premium']]
+          assert get('/v1/subscriptions/'+premium)['data']['attributes']['state']=='READY_TO_SUBMIT'
+          uk_only(premium)
+          reference=prices(premium)
+          assert len(reference)==175 and reference['GBR'][1]==Decimal(expected['premium'])
+          for plan in ('jack','jill','both','programmes'):
+              sid=products[names[plan]];a=get('/v1/subscriptions/'+sid)['data']['attributes']
+              assert a['productId']==names[plan] and a['subscriptionPeriod']=='ONE_MONTH'
+              assert a['state'] in ['MISSING_METADATA','READY_TO_SUBMIT']
+              assert a['multiSeatStatus']=='DISABLED' and a['marketSettings']==['APP_STORE']
+              uk_only(sid);existing=prices(sid)
+              assert existing['GBR'][1]==Decimal(expected[plan])
+              assert set(existing)<=set(reference)
+              if a['state']=='READY_TO_SUBMIT':
+                  print(plan,'already ready; no pricing metadata change',flush=True);continue
+              missing=set(reference)-set(existing)
+              if not missing:
+                  print(plan,'all price entries present; no changes',flush=True);continue
+              point=existing['GBR'][0]
+              try:eq,_=rows('/v1/subscriptionPricePoints/'+urllib.parse.quote(point,safe='')+'/adjustedEqualizations',{'include':'territory','limit':200})
+              except urllib.error.HTTPError as e:
+                  if e.code not in (400,404):raise
+                  eq,_=rows('/v1/subscriptionPricePoints/'+urllib.parse.quote(point,safe='')+'/equalizations',{'include':'territory','limit':200})
+              mapping={}
+              for p in eq:
+                  t=relationship(p,'territory')
+                  assert t and t not in mapping and Decimal(p['attributes']['customerPrice'])>0
+                  mapping[t]=p['id']
+              assert missing<=set(mapping), 'Apple did not supply equalized price points for every missing territory'
+              incl=[]
+              for t in sorted(missing):
+                  pid=mapping[t]
+                  incl.append({'type':'subscriptionPrices','id':pid,'attributes':{'planType':'UPFRONT','startDate':None},'relationships':{'subscription':{'data':{'type':'subscriptions','id':sid}},'territory':{'data':{'type':'territories','id':t}},'subscriptionPricePoint':{'data':{'type':'subscriptionPricePoints','id':pid}}}})
+              # Only create nonexistent price entries; never set a price in the UK, remove a price, alter availability or submit.
+              print(plan,'attempting',len(incl),'Apple-calculated price metadata entries while UK-only availability remains set',flush=True)
+              patch('/v1/subscriptions/'+sid,{'data':{'type':'subscriptions','id':sid,'relationships':{'prices':{'data':[{'type':p['type'],'id':p['id']} for p in incl]}}},'included':incl})
+              uk_only(sid);after=prices(sid)
+              assert all(after[k]==v for k,v in existing.items()),'Existing prices changed unexpectedly'
+              assert set(after)==set(reference),'Apple did not add all missing price entries'
+              print(plan,'verified',len(after),'price entries; UK price unchanged',str(after['GBR'][1]),'UK availability unchanged',flush=True)
+          for plan,pid in names.items():
+              a=get('/v1/subscriptions/'+products[pid])['data']['attributes']
+              uk_only(products[pid])
+              print('FINAL',plan,a['state'],flush=True)
+          PY
