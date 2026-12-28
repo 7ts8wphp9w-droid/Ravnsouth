@@ -28,8 +28,8 @@ jobs:
           pip install Pillow==13.0.0
           npm ci
           python stage-web.py
-          git show fd1eebd2e4b87e1493709607a7e3d6cd66e71727:tests/ui-patch-v1.cjs > "$RUNNER_TEMP/ui-patch-v1.cjs"
-          node "$RUNNER_TEMP/ui-patch-v1.cjs" www
+          git show 963544601235f90e6374ffe9ab120ca6a8c9488a:tests/ui-patch-v2.cjs > "$RUNNER_TEMP/ui-patch-v2.cjs"
+          node "$RUNNER_TEMP/ui-patch-v2.cjs" www
           npx cap add ios --packagemanager SPM
           python prepare-store-billing.py
           for script in www/*.js; do node --check "$script"; done
@@ -42,7 +42,8 @@ jobs:
           cmp www/ravn-native-features.js ios/App/App/public/ravn-native-features.js
           cmp www/central-bell.js ios/App/App/public/central-bell.js
           cmp www/section-counts.css ios/App/App/public/section-counts.css
-          cmp www/ui-patch-v1.js ios/App/App/public/ui-patch-v1.js
+          cmp www/ui-patch-v2.js ios/App/App/public/ui-patch-v2.js
+          cmp www/ui-patch-v2.css ios/App/App/public/ui-patch-v2.css
           test ! -d android
           gem install xcodeproj -v 1.27.0 --no-document
           python native-features/prepare.py
@@ -106,7 +107,8 @@ jobs:
           unzip -q "$IPA" -d "$RUNNER_TEMP/ipa-check"
           A=$(find "$RUNNER_TEMP/ipa-check/Payload" -maxdepth 1 -name '*.app' -print -quit)
           W="$A/PlugIns/RavnsouthLiveActivities.appex"
-          cmp www/ui-patch-v1.js "$A/public/ui-patch-v1.js"
+          cmp www/ui-patch-v2.js "$A/public/ui-patch-v2.js"
+          cmp www/ui-patch-v2.css "$A/public/ui-patch-v2.css"
           codesign --verify --deep --strict "$A"
           codesign --verify --strict "$W"
           codesign -d --entitlements :- "$A" > "$RUNNER_TEMP/entitlements.plist"
