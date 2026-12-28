@@ -1,0 +1,81 @@
+name: Ravnsouth review asset and build 27 post-upload read-only audit
+on:
+  push:
+    branches: [ops/ios-subscription-review-assets-20261228]
+    paths: ['.github/workflows/ios-review-assets-postcheck-20261228.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet PyJWT cryptography
+      - name: Read app status, TestFlight build, subscription metadata versions and screenshots only
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+        run: |
+          python - <<'PY'
+          import datetime,json,os,re,time,jwt,urllib.parse,urllib.request,urllib.error
+          host='https://api.appstoreconnect.apple.com'
+          token=jwt.encode({'iss':os.environ['ASC_ISSUER_ID'],'iat':int(time.time()),'exp':int(time.time())+650,'aud':'appstoreconnect-v1'},os.environ['ASC_KEY'],algorithm='ES256',headers={'kid':os.environ['ASC_KEY_ID']})
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**k):return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def get(path,params=None):
+              url=(host+path if path.startswith('/') else path)+('?' + urllib.parse.urlencode(params) if params else '')
+              u=urllib.parse.urlsplit(url);assert u.scheme=='https' and u.netloc=='api.appstoreconnect.apple.com'
+              req=urllib.request.Request(url,headers={'Authorization':'Bearer '+token})
+              with opener.open(req,timeout=25) as r:return json.load(r)
+          def rows(path,params=None):
+              items=[];included=[]
+              while path:
+                  x=get(path,params);params=None;items.extend(x['data']);included.extend(x.get('included',[]));path=x.get('links',{}).get('next')
+              return items,included
+          def safe_rows(path,params=None):
+              try:return rows(path,params)
+              except urllib.error.HTTPError as e:
+                  print('Optional API read unavailable',e.code);return [],[]
+          aid='6849974393'
+          app=get('/v1/apps/'+aid)['data']
+          assert app['attributes']['bundleId']=='com.ravnsouth.repbook'
+          versions,_=rows('/v1/apps/'+aid+'/appStoreVersions',{'filter[platform]':'IOS','limit':100})
+          for v in versions:
+              a=v['attributes']; b=get('/v1/appStoreVersions/'+v['id']+'/relationships/build').get('data')
+              bn=get('/v1/builds/'+b['id'])['data']['attributes'].get('version') if b else '-'
+              print('APP VERSION',a.get('versionString'),a.get('appVersionState',a.get('appStoreState')),'build',bn)
+          builds,_=rows('/v1/builds',{'filter[app]':aid,'filter[version]':'27','include':'preReleaseVersion,buildBetaDetail','limit':100})
+          for b in builds:
+              print('BUILD 27 processing:',b['attributes'].get('processingState'),'expired:',b['attributes'].get('expired'))
+              d,_=safe_rows('/v1/builds/'+b['id']+'/betaGroups',{'limit':50})
+              print('BUILD 27 beta groups count:',len(d))
+              try:
+                  detail=get('/v1/builds/'+b['id']+'/buildBetaDetail')['data']['attributes']
+                  print('BUILD 27 beta states:',detail.get('internalBuildState'),detail.get('externalBuildState'))
+              except urllib.error.HTTPError as e:print('Beta detail unavailable',e.code)
+          if not builds:print('BUILD 27 not visible yet')
+          groups,_=rows('/v1/apps/'+aid+'/subscriptionGroups',{'limit':200})
+          for g in groups:
+              gid=g['id'];print('GROUP',g['attributes'].get('referenceName'))
+              locs,_=safe_rows('/v1/subscriptionGroups/'+gid+'/subscriptionGroupLocalizations',{'limit':50})
+              print('GROUP LOCS',[(x['attributes'].get('locale'),x['attributes'].get('state'),bool(x['attributes'].get('name'))) for x in locs])
+              gv,gl=safe_rows('/v1/subscriptionGroups/'+gid+'/versions',{'include':'localizations','limit':50})
+              print('GROUP VERSIONS',[(x['attributes'].get('version'),x['attributes'].get('state'),len((x.get('relationships',{}).get('localizations',{}).get('data') or []))) for x in gv])
+              subs,_=rows('/v1/subscriptionGroups/'+gid+'/subscriptions',{'limit':200})
+              for s in subs:
+                  a=s['attributes'];sid=s['id'];pid=a.get('productId')
+                  if not re.fullmatch(r'com\.ravnsouth\.(jack|jill|both|programmes|premium)\.monthly',pid or ''):continue
+                  plan=pid.split('.')[2]; print('PRODUCT',plan,'state',a.get('state'),'level',a.get('groupLevel'),'period',a.get('subscriptionPeriod'))
+                  pic=get('/v1/subscriptions/'+sid+'/appStoreReviewScreenshot').get('data')
+                  print(plan,'SCREENSHOT',(pic.get('attributes',{}).get('assetDeliveryState') or {}).get('state') if pic else None)
+                  sl,_=safe_rows('/v1/subscriptions/'+sid+'/subscriptionLocalizations',{'limit':50})
+                  print(plan,'LOCALIZATIONS',[(l['attributes'].get('locale'),l['attributes'].get('state'),len(l['attributes'].get('name') or ''),len(l['attributes'].get('description') or '')) for l in sl])
+                  sv,si=safe_rows('/v1/subscriptions/'+sid+'/versions',{'include':'localizations,images','limit':50})
+                  print(plan,'VERSIONS',[(v['attributes'].get('version'),v['attributes'].get('state'),len((v.get('relationships',{}).get('localizations',{}).get('data') or [])),len((v.get('relationships',{}).get('images',{}).get('data') or []))) for v in sv])
+          print('Read only: no submissions, prices, build or payment changes')
+          PY
