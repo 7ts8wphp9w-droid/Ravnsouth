@@ -19,6 +19,10 @@ replace('disclaimer.js',"The site currently does not provide live member messagi
 
 # App Store products only. Don't use coaching routes as a purchase fallback.
 shutil.copyfile(base/'store-billing/member-billing.js',www/'member-billing.js')
+# Apple owns its system subscription sheet. Keep the explicit StoreKit restoration
+# mechanism in Ravnsouth account settings, never on the membership sales page.
+replace('app.js',"""<button class="btn-outline" data-logout>Log out</button>') + `<div style="margin:28px""","""<button class="btn-outline" data-logout>Log out</button>') + card(memberBilling.accountPanel()) + `<div style="margin:28px""")
+
 replace('app.js','${monthlyPrice(amount)}</b> / month','${esc(memberBilling.displayPrice(id))}</b> / month')
 replace('app.js','Save £1.99 a month compared with two individual plans.','Choose both coaches in one plan.')
 replace('app.js','Prices are monthly in GBP. You won’t be charged for using the demos.','Store prices are displayed in your local currency when available. Repbook has no recurring fee or second sign-up purchase within this paid iOS app.')

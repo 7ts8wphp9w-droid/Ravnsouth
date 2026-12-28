@@ -5,10 +5,10 @@ const code=name=>fs.readFileSync(path.join(root,name),'utf8');
 const flush=()=>new Promise(r=>setImmediate(r));
 const plans=['jack','jill','both','programmes','premium'];
 async function billing(){
- let route='/home',status=true,payment='cancelled',managed=false,account='mock-account',sessionAccount=account;let calls=[],handlers={},events={},renders=0;
+ let route='/home',status=true,payment='cancelled',managed=false,account='mock-account',sessionAccount=account,failNativeStatus=false,catalogueProducts=true;let syncCount=0,manageCount=0,calls=[],handlers={},events={},renders=0;
  const store={
-  catalogue:async()=>({environment:'sandbox',purchasesEnabled:status,products:plans.map(p=>({id:'com.ravnsouth.'+p+'.monthly',localizedPrice:p==='premium'?'£19.99':'£4.99'}))}),
-  status:async()=>({ready:status,managed}),purchase:async p=>{calls.push(p.productId);return {status:payment,environment:'sandbox'}},
+  catalogue:async()=>({environment:'sandbox',purchasesEnabled:status,products:(catalogueProducts?plans:[]).map(p=>({id:'com.ravnsouth.'+p+'.monthly',localizedPrice:p==='premium'?'£19.99':'£4.99'}))}),
+  status:async()=>{if(failNativeStatus)throw Error('offline');return {ready:status,managed}},syncExisting:async()=>{syncCount++;return {verifiedCount:0}},manage:async()=>{manageCount++},purchase:async p=>{calls.push(p.productId);return {status:payment,environment:'sandbox'}},
   restore:async()=>{calls.push('restore');managed=true;return {verifiedCount:1}}
  };
  const ctx=vm.createContext({window:{Capacitor:{Plugins:{RavnStoreBilling:store}},addEventListener:(k,h)=>events[k]=h},document:{addEventListener:(k,h)=>handlers[k]=h,querySelector:()=>null},community:{identity:()=>account,client:{auth:{getSession:async()=>({data:{session:{user:{id:sessionAccount},access_token:'mock'}}})},functions:{invoke:async()=>({data:{ready:true}})}}},premiumSandbox:{enabled:()=>false},path:()=>route,render(){renders++},monthlyPlans:plans.map(p=>[p,p]),esc:String,console});
@@ -16,20 +16,34 @@ async function billing(){
  const api=vm.runInContext('memberBilling',ctx);
  route='/membership';events['ravn:route']();await flush();await flush();
  assert.equal(api.displayPrice('premium'),'£19.99');
+ assert.equal(syncCount,1,'signed-in catalogue checks silently reconcile Apple transactions');
+ assert.doesNotMatch(api.panel(),/data-member-payment|Restore Purchases|Refresh membership/i);
+ assert.match(api.accountPanel(),/data-member-payment="manage"/);
+ assert.match(api.accountPanel(),/data-member-payment="restore"/);
  const press=(action,plan)=>handlers.click({target:{closest:()=>({dataset:{memberPayment:action,plan},disabled:false})},preventDefault(){}});
  for(const p of plans){assert.doesNotMatch(api.buy(p),/disabled/);await press('purchase',p)}
  assert.deepEqual(calls,plans.map(x=>'com.ravnsouth.'+x+'.monthly'));
  payment='pending';await press('purchase','premium');
  for(const p of plans)assert.match(api.buy(p),/disabled/);
  await press('purchase','jack');assert.equal(calls.length,6);
+ await press('restore');assert.equal(calls.length,6,'restore is not available from membership');
+ route='/settings';await api.refresh();await press('manage');assert.equal(manageCount,1);
  await press('restore');assert.equal(calls.at(-1),'restore');
+ route='/membership';await api.refresh();
  for(const p of plans)assert.match(api.buy(p),/disabled/);
  status=false;managed=false;await api.refresh();assert.match(api.buy('premium'),/disabled/);await press('purchase','premium');assert.equal(calls.length,7);
- status=true;await api.refresh();sessionAccount='different-account';await press('purchase','premium');assert.equal(calls.length,7);
- const beforeRender=renders;const beforeCalls=calls.length;
+ status=true;failNativeStatus=true;await api.refresh();
+ assert.equal(api.displayPrice('premium'),'£19.99','genuine store price survives verification failure');
+ assert.match(api.buy('premium'),/disabled/);
+ failNativeStatus=false;catalogueProducts=false;await api.refresh();
+ assert.equal(api.displayPrice('premium'),'Store price unavailable');assert.match(api.buy('premium'),/disabled/);
+ catalogueProducts=true;await api.refresh();sessionAccount='different-account';await press('purchase','premium');assert.equal(calls.length,7);
+ const beforeRender=renders;const beforeCalls=calls.length,beforeSync=syncCount;
  route='/home';assert.equal(await api.refresh({manual:true}),true);
  assert.equal(renders,beforeRender,'manual status check must not repaint independently');
  assert.equal(calls.length,beforeCalls,'manual status check must not purchase or restore');
+ assert.equal(syncCount,beforeSync,'manual status check must not reconcile transactions');
+ assert.match(code('app.js'),/card\(memberBilling\.accountPanel\(\)\)/);
  assert.doesNotMatch(code('app.js').match(/function membership\(\)[\s\S]*?\n}/)[0],/href="#\/coach\//);
  console.log('PASS: all 5 StoreKit plan IDs, Premium price presentation, SPA route event, pending/restore, fail-closed and mismatched member.');
 }

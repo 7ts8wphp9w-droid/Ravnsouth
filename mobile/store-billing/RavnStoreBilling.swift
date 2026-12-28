@@ -53,19 +53,28 @@ public class RavnStoreBillingPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func catalogue(_ call: CAPPluginCall) {
         Task { @MainActor in
+            var products: [Product] = []
+            var catalogueState = "request_failed"
             do {
-                let products = try await Product.products(for: ids)
-                let data: [[String: Any]] = products.filter { $0.type == .autoRenewable }.map {
-                    ["id": $0.id, "name": $0.displayName, "localizedPrice": $0.displayPrice]
-                }
-                var ready = false
-                var env = "unavailable"
-                if #available(iOS 16.0, *), let actual = try? await appEnvironment(), let health = try? await request() {
-                    env = actual
+                products = try await Product.products(for: ids)
+                catalogueState = products.isEmpty ? "empty" : "loaded"
+            } catch { /* Recovery and verification are independent of product listing. */ }
+            let data: [[String: Any]] = products.filter { $0.type == .autoRenewable }.map {
+                ["id": $0.id, "name": $0.displayName, "localizedPrice": $0.displayPrice]
+            }
+            if catalogueState == "loaded", data.count < ids.count { catalogueState = "partial" }
+            var ready = false
+            var env = "unavailable"
+            var verificationState = "environment_unavailable"
+            if #available(iOS 16.0, *), let actual = try? await appEnvironment() {
+                env = actual
+                verificationState = "service_unavailable"
+                if let health = try? await request() {
                     ready = health[actual == "production" ? "productionEnabled" : "sandboxEnabled"] as? Bool == true
+                    verificationState = ready ? "ready" : "disabled"
                 }
-                call.resolve(["products": data, "purchasesEnabled": ready, "environment": env])
-            } catch { call.reject("Store catalogue unavailable") }
+            }
+            call.resolve(["products": data, "purchasesEnabled": ready, "environment": env, "catalogueState": catalogueState, "verificationState": verificationState])
         }
     }
 
@@ -111,12 +120,12 @@ public class RavnStoreBillingPlugin: CAPPlugin, CAPBridgedPlugin {
                 // A prior StoreKit transaction must be reconciled, not charged again.
                 for await result in StoreKit.Transaction.unfinished {
                     if case .verified(let transaction) = result, ids.contains(transaction.productID) {
-                        call.reject("Existing Apple transaction requires Restore Purchases"); return
+                        call.reject("Existing Apple transaction requires Account settings > Subscriptions"); return
                     }
                 }
                 for await result in StoreKit.Transaction.currentEntitlements {
                     if case .verified(let transaction) = result, ids.contains(transaction.productID) {
-                        call.reject("Existing Apple subscription requires Restore Purchases or Manage Subscription"); return
+                        call.reject("Existing Apple subscription requires Account settings > Subscriptions"); return
                     }
                 }
                 guard let product = try await Product.products(for: [id]).first, product.type == .autoRenewable else { call.reject("Subscription unavailable"); return }
@@ -128,7 +137,7 @@ public class RavnStoreBillingPlugin: CAPPlugin, CAPBridgedPlugin {
                 case .userCancelled: call.resolve(["status": "cancelled"])
                 @unknown default: call.reject("Unrecognized purchase result")
                 }
-            } catch { call.reject("Purchase is not yet confirmed. Do not purchase again; use Restore Purchases.") }
+            } catch { call.reject("Purchase is not yet confirmed. Do not purchase again; check Account settings > Subscriptions.") }
         }
     }
 
