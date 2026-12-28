@@ -1,0 +1,125 @@
+name: Ravnsouth iOS 1.0.10 verify existing review draft
+on:
+  push:
+    branches: [ios/review-1.0.10-build26]
+    paths: ['.github/workflows/ios-submit-existing-build26.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ravnsouth-ios-review-build26
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install PyJWT cryptography
+      - name: Verify and submit the existing exact iOS review draft
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+        run: |
+          python - <<'PY'
+          import os,json,time,urllib.request,urllib.parse,urllib.error,jwt
+          base = 'https://api.appstoreconnect.apple.com/v1'
+          now=int(time.time())
+          token=jwt.encode({'iss':os.environ['ASC_ISSUER_ID'],'iat':now,'exp':now+650,'aud':'appstoreconnect-v1'},os.environ['ASC_KEY'],algorithm='ES256',headers={'kid':os.environ['ASC_KEY_ID']})
+          def req(path,params=None,method='GET',data=None):
+              url=base+path+('?' + urllib.parse.urlencode(params) if params else '')
+              headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'}
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(url,data=json.dumps(data).encode() if data is not None else None,headers=headers,method=method),timeout=40) as r:
+                      return json.load(r) if r.status!=204 else None
+              except urllib.error.HTTPError as e:
+                  try: codes=[x.get('code','unknown') for x in json.load(e).get('errors',[])]
+                  except Exception: codes=[]
+                  raise RuntimeError(f'Apple {method} {path}: HTTP {e.code} {codes}') from None
+          def one(items,label):
+              if len(items)!=1: raise RuntimeError(f'Expected exactly one {label}; found {len(items)}')
+              return items[0]
+          def state(obj): return obj['attributes'].get('appVersionState',obj['attributes'].get('appStoreState'))
+          def rel(kind,id): return {'data':{'type':kind,'id':id}}
+          app=one(req('/apps',{'filter[bundleId]':'com.ravnsouth.repbook'})['data'],'Ravnsouth app')
+          aid=app['id']; assert aid=='6849974393'
+          all_versions=req('/apps/'+aid+'/appStoreVersions',{'filter[platform]':'IOS','limit':100})['data']
+          for v in all_versions: print('APPLE VERSION',v['attributes']['versionString'],state(v),flush=True)
+          bs=req('/builds',{'filter[app]':aid,'filter[version]':'26','include':'preReleaseVersion','limit':100})
+          prs={p['id']:p['attributes'] for p in bs.get('included',[]) if p['type']=='preReleaseVersions'}
+          matches=[]
+          for b in bs['data']:
+              link=(b.get('relationships',{}).get('preReleaseVersion',{}).get('data') or {})
+              p=prs.get(link.get('id'),{})
+              if p.get('platform')=='IOS' and p.get('version')=='1.0.10':
+                  print('EXACT TESTFLIGHT BUILD',b['attributes']['version'],b['attributes'].get('processingState'),'EXPIRED',b['attributes'].get('expired'),flush=True)
+                  if b['attributes'].get('processingState')=='VALID' and not b['attributes'].get('expired'): matches.append(b)
+          build=one(matches,'valid iOS 1.0.10 build 26')
+          target=[v for v in all_versions if v['attributes']['versionString']=='1.0.10']
+          previous=one([v for v in all_versions if v['attributes']['versionString']=='1.0.9' and state(v) in ['READY_FOR_SALE','READY_FOR_DISTRIBUTION']],'previous released iOS 1.0.9')
+          if not target:
+              assert not any(state(x) not in ['READY_FOR_SALE','READY_FOR_DISTRIBUTION','REPLACED_WITH_NEW_VERSION','REMOVED_FROM_SALE','DEVELOPER_REMOVED_FROM_SALE'] for x in all_versions),'Another iOS version exists; stop before creating'
+              old=previous['attributes']
+              assert old.get('releaseType') in ['MANUAL','AFTER_APPROVAL'],'Prior release timing requires a decision'
+              attrs={'platform':'IOS','versionString':'1.0.10','releaseType':old['releaseType']}
+              for k in ['copyright','usesIdfa']:
+                  if old.get(k) is not None: attrs[k]=old[k]
+              v=req('/appStoreVersions',method='POST',data={'data':{'type':'appStoreVersions','attributes':attrs,'relationships':{'app':rel('apps',aid)}}})['data']
+              print('CREATED IOS STORE VERSION 1.0.10 with existing release type',old['releaseType'],flush=True)
+          else: v=one(target,'iOS 1.0.10')
+          vid=v['id']
+          print('TARGET VERSION STATE',state(v),'EXISTING RELEASE TYPE',v['attributes'].get('releaseType'),flush=True)
+          selected=(req('/appStoreVersions/'+vid+'/relationships/build').get('data') or {}).get('id')
+          submitted={'WAITING_FOR_REVIEW','IN_REVIEW','PENDING_APPLE_RELEASE','PENDING_DEVELOPER_RELEASE','READY_FOR_SALE','READY_FOR_DISTRIBUTION','PROCESSING_FOR_DISTRIBUTION','ACCEPTED'}
+          if state(v) in submitted:
+              assert selected==build['id'],'Existing review or released version uses another build; no mutation'
+              print('VERIFIED EXACT BUILD ALREADY SUBMITTED OR RELEASED:',state(v),flush=True)
+              raise SystemExit(0)
+          assert state(v) in ['PREPARE_FOR_SUBMISSION','READY_FOR_REVIEW','REJECTED','METADATA_REJECTED','DEVELOPER_REJECTED'],'Version not safely editable'
+          assert not any(state(x) in ['WAITING_FOR_REVIEW','IN_REVIEW','PENDING_APPLE_RELEASE','PENDING_DEVELOPER_RELEASE'] for x in all_versions if x['id']!=vid),'Another iOS version is already in review or awaiting release; no mutation'
+          # Keep existing metadata, pricing, release settings, other products and submissions unchanged.
+          locs=req('/appStoreVersions/'+vid+'/appStoreVersionLocalizations')['data']
+          old_locs=req('/appStoreVersions/'+previous['id']+'/appStoreVersionLocalizations')['data']
+          assert locs and all(x['attributes'].get('description') and x['attributes'].get('supportUrl') for x in locs),'Inherited store listing incomplete'
+          assert {x['attributes']['locale'] for x in locs}=={x['attributes']['locale'] for x in old_locs},'Inherited languages differ'
+          assert all(x['attributes']['locale'] in ['en-GB','en-US','en-AU','en-CA'] for x in locs),'Additional non-English release notes require translation'
+          for loc in locs:
+              notes='Improved Tag Challenge presentation, including clearer tagged member placement and a compact challenge button. This release also includes visual refinements and more flexible support for minor interface updates.'
+              if loc['attributes'].get('whatsNew')!=notes:
+                  req('/appStoreVersionLocalizations/'+loc['id'],method='PATCH',data={'data':{'type':'appStoreVersionLocalizations','id':loc['id'],'attributes':{'whatsNew':notes}}})
+              print('VERIFIED RELEASE NOTES',loc['attributes']['locale'],flush=True)
+          detail=req('/appStoreVersions/'+vid+'/appStoreReviewDetail')['data']['attributes']
+          assert all(detail.get(k) for k in ['contactFirstName','contactLastName','contactPhone','contactEmail']),'Review contact incomplete; no mutation'
+          if detail.get('demoAccountRequired'):
+              assert detail.get('demoAccountName') and detail.get('demoAccountPassword'),'Review sign-in details missing'
+          assert selected==build['id'],'Exact build must already be selected'
+          ss=req('/apps/'+aid+'/reviewSubmissions',{'filter[platform]':'IOS','include':'appStoreVersionForReview','limit':100})['data']
+          drafts=[s for s in ss if s['attributes'].get('state')=='READY_FOR_REVIEW']
+          for s in drafts:
+              print('APPLE REVIEW DRAFT',s['id'],'STATE',s['attributes'].get('state'), 'VERSION REL',s.get('relationships',{}).get('appStoreVersionForReview',{}).get('data'),flush=True)
+          s=one(drafts,'existing iOS review draft')
+          rid=s['id']
+          item_result=req('/reviewSubmissions/'+rid+'/items',{'include':'appStoreVersion','limit':100})
+          items=item_result['data']
+          for i in items:
+              print('APPLE REVIEW ITEM',i['id'],i['attributes'].get('state'), 'RELATIONS',json.dumps({k:x.get('data') for k,x in i.get('relationships',{}).items()}),flush=True)
+          print('INCLUDED REVIEW ITEMS',[(x['type'],x['id']) for x in item_result.get('included',[])],flush=True)
+          item=one(items,'single existing iOS review item')
+          ver=(item.get('relationships',{}).get('appStoreVersion',{}).get('data') or {})
+          parent=(s.get('relationships',{}).get('appStoreVersionForReview',{}).get('data') or {})
+          includes=[x for x in item_result.get('included',[]) if x['type']=='appStoreVersions']
+          # Only submit when Apple identifies this exact app version in its sole review item.
+          assert ver.get('id')==vid or (len(includes)==1 and includes[0]['id']==vid and parent.get('id')==vid),'Review draft exact version not verified; no submission'
+          assert not any(k!='appStoreVersion' and x.get('data') for k,x in item.get('relationships',{}).items()),'Unexpected extra review item relationships'
+          req('/reviewSubmissions/'+rid,method='PATCH',data={'data':{'type':'reviewSubmissions','id':rid,'attributes':{'submitted':True}}})
+          for _ in range(15):
+              latest=req('/appStoreVersions/'+vid)['data']
+              if state(latest) in submitted:
+                  assert req('/appStoreVersions/'+vid+'/relationships/build')['data']['id']==build['id']
+                  print('VERIFIED APPLE REVIEW SUBMISSION: iOS 1.0.10 BUILD 26',state(latest),flush=True)
+                  break
+              time.sleep(5)
+          else: raise RuntimeError('Submission requested; state unverified. Do not retry without checking Apple.')
+          PY
