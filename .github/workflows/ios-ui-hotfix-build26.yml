@@ -1,0 +1,146 @@
+name: Ravnsouth iOS 1.0.10 build 26 — TestFlight candidate
+on:
+  push:
+    branches: [ios/ui-hotfix-1.0.10-build26]
+    paths: ['mobile/**', '.github/workflows/ios-ui-hotfix-build26.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ravnsouth-ios-section-counts-build26
+  cancel-in-progress: true
+jobs:
+  archive:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Assemble iOS only and regression test
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          . .venv/bin/activate
+          pip install Pillow==13.0.0
+          npm ci
+          python stage-web.py
+          git show fd1eebd2e4b87e1493709607a7e3d6cd66e71727:tests/ui-patch-v1.cjs > "$RUNNER_TEMP/ui-patch-v1.cjs"
+          node "$RUNNER_TEMP/ui-patch-v1.cjs" www
+          npx cap add ios --packagemanager SPM
+          python prepare-store-billing.py
+          for script in www/*.js; do node --check "$script"; done
+          grep -F 'class="rep-tag-fist"' www/vault-social.3ef5f6b6.js
+          grep -F '#vs-dialog.story-player.rep-tag-viewer' www/repbook.1809c2f0.css
+          node tests/ios-unit.cjs
+          node tests/central-bell-unit.cjs
+          node tests/native-features-unit.cjs
+          npx cap sync ios
+          cmp www/ravn-native-features.js ios/App/App/public/ravn-native-features.js
+          cmp www/central-bell.js ios/App/App/public/central-bell.js
+          cmp www/section-counts.css ios/App/App/public/section-counts.css
+          cmp www/ui-patch-v1.js ios/App/App/public/ui-patch-v1.js
+          test ! -d android
+          gem install xcodeproj -v 1.27.0 --no-document
+          python native-features/prepare.py
+      - name: Prove live native bridge on an actual iPhone simulator
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          cp ios/App/App/AppDelegate.swift "$RUNNER_TEMP/AppDelegate-before-probe.swift"
+          python3 native-features/simulator-bridge-probe.py
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/native-bridge" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/simulator.log" 2>&1 || { tail -100 "$RUNNER_TEMP/simulator.log"; exit 1; }
+          python3 native-features/check-simulator-bridge.py "$RUNNER_TEMP/native-bridge/Build/Products/Debug-iphonesimulator/App.app"
+          cp "$RUNNER_TEMP/AppDelegate-before-probe.swift" ios/App/App/AppDelegate.swift
+          grep -F 'window?.rootViewController = RavnBillingViewController()' ios/App/App/SceneDelegate.swift
+          ! grep -F 'RavnSimulatorBridgeProbe' ios/App/App/AppDelegate.swift
+      - name: Provision exact extension and archive
+        working-directory: mobile
+        env:
+          CERTIFICATE: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          OLD_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          CERT_PATH="$RUNNER_TEMP/certificate.p12"
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          printf '%s' "$CERTIFICATE" | base64 -D > "$CERT_PATH"
+          python3 tests/apple-push-signing.py --output "$RUNNER_TEMP/host.mobileprovision"
+          python3 native-features/apple-widget-signing.py "$RUNNER_TEMP/widget.mobileprovision"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$CERT_PATH" -P "$CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN"
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          for target in host widget; do
+            security cms -D -i "$RUNNER_TEMP/$target.mobileprovision" > "$RUNNER_TEMP/$target.plist"
+            UUID=$(/usr/libexec/PlistBuddy -c 'Print UUID' "$RUNNER_TEMP/$target.plist")
+            cp "$RUNNER_TEMP/$target.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$UUID.mobileprovision"
+            cp "$RUNNER_TEMP/$target.mobileprovision" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$UUID.mobileprovision"
+          done
+          HOST_PROFILE=$(/usr/libexec/PlistBuddy -c 'Print Name' "$RUNNER_TEMP/host.plist")
+          WIDGET_PROFILE=$(/usr/libexec/PlistBuddy -c 'Print Name' "$RUNNER_TEMP/widget.plist")
+          export HOST_PROFILE WIDGET_PROFILE
+          ruby native-features/configure-signing.rb ios/App/App.xcodeproj "$HOST_PROFILE" "$WIDGET_PROFILE"
+          mkdir -p build
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' -archivePath "$PWD/build/Ravnsouth.xcarchive" archive > "$RUNNER_TEMP/archive.log" 2>&1 || { tail -100 "$RUNNER_TEMP/archive.log"; exit 1; }
+          python3 -c 'import os,plistlib; plistlib.dump(dict(method="app-store-connect",teamID="2889S293KN",signingStyle="manual",signingCertificate="Apple Distribution",destination="export",provisioningProfiles={"com.ravnsouth.repbook":os.environ["HOST_PROFILE"],"com.ravnsouth.repbook.liveactivities":os.environ["WIDGET_PROFILE"]}),open("build/ExportOptions.plist","wb"))'
+          xcodebuild -exportArchive -archivePath "$PWD/build/Ravnsouth.xcarchive" -exportPath "$PWD/build/export" -exportOptionsPlist "$PWD/build/ExportOptions.plist"
+      - name: Verify both signed targets and production push entitlement
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          IPA=$(find build/export -maxdepth 1 -name '*.ipa' -print -quit)
+          test -n "$IPA"
+          mkdir -p "$RUNNER_TEMP/ipa-check"
+          unzip -q "$IPA" -d "$RUNNER_TEMP/ipa-check"
+          A=$(find "$RUNNER_TEMP/ipa-check/Payload" -maxdepth 1 -name '*.app' -print -quit)
+          W="$A/PlugIns/RavnsouthLiveActivities.appex"
+          cmp www/ui-patch-v1.js "$A/public/ui-patch-v1.js"
+          codesign --verify --deep --strict "$A"
+          codesign --verify --strict "$W"
+          codesign -d --entitlements :- "$A" > "$RUNNER_TEMP/entitlements.plist"
+          test "$( /usr/libexec/PlistBuddy -c 'Print aps-environment' "$RUNNER_TEMP/entitlements.plist")" = production
+          python3 - "$A" "$W" <<'PYVERIFY'
+          import pathlib,plistlib,sys
+          app,widget=[plistlib.loads((pathlib.Path(x)/'Info.plist').read_bytes()) for x in sys.argv[1:]]
+          assert app['CFBundleIdentifier']=='com.ravnsouth.repbook'
+          assert widget['CFBundleIdentifier']=='com.ravnsouth.repbook.liveactivities'
+          assert app['CFBundleVersion']==widget['CFBundleVersion']=='26'
+          assert app['CFBundleShortVersionString']==widget['CFBundleShortVersionString']=='1.0.10'
+          assert app['NSSupportsLiveActivities'] is True
+          assert 'fetch' in app['UIBackgroundModes']
+          assert 'com.ravnsouth.repbook.refresh' in app['BGTaskSchedulerPermittedIdentifiers']
+          assert widget['NSExtension']['NSExtensionPointIdentifier']=='com.apple.widgetkit-extension'
+          print('PASS: both signed targets and exported IPA checked, production APNs retained, no App Review.')
+          PYVERIFY
+      - name: Upload verified build 26 to TestFlight only
+        if: github.event_name == 'push' && github.sha == github.event.after
+        working-directory: mobile
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          HEAD_SHA=$(git ls-remote origin refs/heads/ios/ui-hotfix-1.0.10-build26 | cut -f1)
+          test "$HEAD_SHA" = "$GITHUB_SHA"
+          test -n "$ASC_KEY_ID" && test -n "$ASC_ISSUER_ID" && test -n "$ASC_KEY"
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          trap 'rm -f "$KEY_PATH"' EXIT
+          printf '%s\n' "$ASC_KEY" > "$KEY_PATH"
+          IPA=$(find build/export -maxdepth 1 -name '*.ipa' -print -quit)
+          test -n "$IPA"
+          xcrun altool --upload-app --type ios --file "$IPA" --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"

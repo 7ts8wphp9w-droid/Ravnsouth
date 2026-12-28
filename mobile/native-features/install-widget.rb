@@ -19,7 +19,7 @@ widget.build_configurations.each do |config|
   settings['INFOPLIST_FILE'] = 'RavnsouthLiveActivities/Info.plist'
   settings['GENERATE_INFOPLIST_FILE'] = 'NO'
   settings['MARKETING_VERSION'] = '1.0.10'
-  settings['CURRENT_PROJECT_VERSION'] = '25'
+  settings['CURRENT_PROJECT_VERSION'] = '26'
   settings['SWIFT_VERSION'] = '5.0'
   settings['IPHONEOS_DEPLOYMENT_TARGET'] = '16.2'
   settings['TARGETED_DEVICE_FAMILY'] = '1,2'
