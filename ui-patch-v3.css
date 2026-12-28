@@ -1,0 +1,78 @@
+/* Ravnsouth UI patch schema 2. Only pre-authored presentational variants.
+   Standard values deliberately match the approved UI; none of these rules
+   changes visibility, permissions, actions, counts, billing or rewards. */
+html[data-ravn-counter-tone="muted"] :is(.ravn-section-count,.ravn-chat-count,.dm-badge,.dm-count) {
+  background:#624e6d;color:#f4e8f7;border-color:#2f2336;box-shadow:0 1px 3px #0005;
+}
+html[data-ravn-counter-tone="brighter"] :is(.ravn-section-count,.ravn-chat-count,.dm-badge,.dm-count) {
+  background:#926ca5;color:#fff;border-color:#35263d;box-shadow:0 1px 4px #0005;
+}
+html[data-ravn-glass-tone="soft"] :is(.repbook-section .rep-top .rep-header-actions .rep-glass:not(.rep-ai-link),.repbook-section .rep-top + nav.vs-nav.rep-dock a,.dm-shell .dm-head-actions .dm-glass,.dm-shell nav.vs-nav.rep-dock a):not([aria-current=page]):not(:focus-visible) {
+  filter:brightness(.91);
+}
+html[data-ravn-glass-tone="brighter"] :is(.repbook-section .rep-top .rep-header-actions .rep-glass:not(.rep-ai-link),.repbook-section .rep-top + nav.vs-nav.rep-dock a,.dm-shell .dm-head-actions .dm-glass,.dm-shell nav.vs-nav.rep-dock a):not([aria-current=page]):not(:focus-visible) {
+  filter:brightness(1.10);
+}
+html[data-ravn-people-spacing="compact"] .rep-people-directory .rep-people-list {gap:7px}
+html[data-ravn-people-spacing="relaxed"] .rep-people-directory .rep-people-list {gap:12px}
+@media(max-width:350px){
+  html[data-ravn-people-spacing="relaxed"] .rep-people-directory .rep-people-list {gap:10px}
+}
+html[data-ravn-reel-controls="compact"] #vs-dialog.story-player .story-tools:has(.rep-view-count) {gap:clamp(2px,1vw,6px)}
+html[data-ravn-feed-text="large"] .repbook-social .vs-post .vs-post-text {font-size:16px;line-height:1.65}
+
+/* Additional schema 3 appearance controls. Functional surfaces and tap sizes stay intact. */
+html[data-ravn-bubble-shell="plain"] :is(.repbook-section .rep-top .rep-header-actions .rep-glass:not(.rep-ai-link),.repbook-section .rep-top + nav.vs-nav.rep-dock a,.dm-shell .dm-head-actions .dm-glass,.dm-shell nav.vs-nav.rep-dock a,main.page:has(.rep-top) .page-return .site-back,.rep-tag-fist,.rep-volume):not([aria-current=page]) {background:transparent;border-color:transparent;box-shadow:none}
+html[data-ravn-bubble-shell="flat"] :is(.repbook-section .rep-top .rep-header-actions .rep-glass:not(.rep-ai-link),.repbook-section .rep-top + nav.vs-nav.rep-dock a,.dm-shell .dm-head-actions .dm-glass,.dm-shell nav.vs-nav.rep-dock a,main.page:has(.rep-top) .page-return .site-back,.rep-tag-fist,.rep-volume):not([aria-current=page]) {background:#30243a;border:1px solid #776285;box-shadow:none}
+html[data-ravn-bubble-shape="rounded"] :is(.repbook-section .rep-top .rep-header-actions .rep-glass:not(.rep-ai-link),.repbook-section .rep-top + nav.vs-nav.rep-dock a,.dm-shell .dm-head-actions .dm-glass,.dm-shell nav.vs-nav.rep-dock a,main.page:has(.rep-top) .page-return .site-back,.rep-tag-fist,.rep-volume):not([aria-current=page]) {border-radius:14px;background:#30243a;border:1px solid #776285;box-shadow:inset 0 1px 2px #ffffff20}
+html[data-ravn-bubble-shell="plain"] :is(.repbook-section .rep-top .rep-header-actions .rep-glass:not(.rep-ai-link),.repbook-section .rep-top + nav.vs-nav.rep-dock a,.dm-shell .dm-head-actions .dm-glass,.dm-shell nav.vs-nav.rep-dock a,main.page:has(.rep-top) .page-return .site-back,.rep-tag-fist,.rep-volume):not([aria-current=page]) {background:transparent;border-color:transparent;box-shadow:none}
+html[data-ravn-badge-size="large"] :is(.ravn-section-count,.ravn-chat-count,.dm-badge,.dm-count){min-width:21px;height:21px;font-size:12px}
+html[data-ravn-card-corners="square"] :is(.repbook-social .vs-post,.rep-people-directory .rep-people-row){border-radius:8px}
+html[data-ravn-card-corners="soft"] :is(.repbook-social .vs-post,.rep-people-directory .rep-people-row){border-radius:20px}
+html[data-ravn-card-rim="soft"] :is(.repbook-social .vs-post,.rep-people-directory .rep-people-row){border-color:#66536e}
+html[data-ravn-card-rim="strong"] :is(.repbook-social .vs-post,.rep-people-directory .rep-people-row){border-color:#a48ab0}
+html[data-ravn-presence-glow="soft"] .rep-people-directory .rep-people-row .rep-people-status[data-online=true]{box-shadow:0 0 3px #c6a4e0,inset 0 0 2px #fdf2ff}
+html[data-ravn-feed-spacing="compact"] .repbook-social .vs-post {margin-bottom:10px}
+html[data-ravn-feed-spacing="relaxed"] .repbook-social .vs-post {margin-bottom:20px}
+html[data-ravn-media-corners="square"] .repbook-social .repbook-feed .vs-story {border-radius:8px}
+html[data-ravn-media-corners="soft"] .repbook-social .repbook-feed .vs-story {border-radius:20px}
+/* Only this duplicate shortcut can be omitted; its identical Journal navigation link must exist. */
+html[data-ravn-journal-shortcut="hidden"] .repbook-section:has(.vs-nav.rep-dock a[href="#/repbook/journal"]) .repbook-feed .rep-profile-side a.rep-rank[href="#/repbook/journal"]{display:none}
+html[data-ravn-icon-tag="custom"] #vs-dialog.rep-tag-viewer .rep-tag-fist>svg{background:var(--ravn-icon-tag) center/contain no-repeat;mask:none;-webkit-mask:none}
+html[data-ravn-icon-tag="custom"] #vs-dialog.rep-tag-viewer .rep-tag-fist>svg>*{visibility:hidden}
+html[data-ravn-icon-feed="custom"] .vs-nav.rep-dock a[href='#/repbook']>svg{background:var(--ravn-icon-feed) center/contain no-repeat;mask:none;-webkit-mask:none}
+html[data-ravn-icon-feed="custom"] .vs-nav.rep-dock a[href='#/repbook']>svg>*{visibility:hidden}
+html[data-ravn-icon-reels="custom"] .vs-nav.rep-dock a[href='#/repbook/reels']>svg{background:var(--ravn-icon-reels) center/contain no-repeat;mask:none;-webkit-mask:none}
+html[data-ravn-icon-reels="custom"] .vs-nav.rep-dock a[href='#/repbook/reels']>svg>*{visibility:hidden}
+html[data-ravn-icon-arena="custom"] .vs-nav.rep-dock a[href='#/repbook/challenges']>svg{background:var(--ravn-icon-arena) center/contain no-repeat;mask:none;-webkit-mask:none}
+html[data-ravn-icon-arena="custom"] .vs-nav.rep-dock a[href='#/repbook/challenges']>svg>*{visibility:hidden}
+html[data-ravn-icon-journal="custom"] .vs-nav.rep-dock a[href='#/repbook/journal']>svg{background:var(--ravn-icon-journal) center/contain no-repeat;mask:none;-webkit-mask:none}
+html[data-ravn-icon-journal="custom"] .vs-nav.rep-dock a[href='#/repbook/journal']>svg>*{visibility:hidden}
+html[data-ravn-icon-people="custom"] .vs-nav.rep-dock a[href='#/repbook/members']>svg{background:var(--ravn-icon-people) center/contain no-repeat;mask:none;-webkit-mask:none}
+html[data-ravn-icon-people="custom"] .vs-nav.rep-dock a[href='#/repbook/members']>svg>*{visibility:hidden}
+html[data-ravn-icon-profile="custom"] .vs-nav.rep-dock a[href='#/profile']>svg{background:var(--ravn-icon-profile) center/contain no-repeat;mask:none;-webkit-mask:none}
+html[data-ravn-icon-profile="custom"] .vs-nav.rep-dock a[href='#/profile']>svg>*{visibility:hidden}
+html[data-ravn-icon-home="custom"] .rep-header-actions a[href='#/home']>svg{background:var(--ravn-icon-home) center/contain no-repeat;mask:none;-webkit-mask:none}
+html[data-ravn-icon-home="custom"] .rep-header-actions a[href='#/home']>svg>*{visibility:hidden}
+html[data-ravn-icon-logout="custom"] .rep-header-actions button[data-vs='logout']>svg{background:var(--ravn-icon-logout) center/contain no-repeat;mask:none;-webkit-mask:none}
+html[data-ravn-icon-logout="custom"] .rep-header-actions button[data-vs='logout']>svg>*{visibility:hidden}
+html[data-ravn-icon-back="custom"] .site-back>svg{background:var(--ravn-icon-back) center/contain no-repeat;mask:none;-webkit-mask:none}
+html[data-ravn-icon-back="custom"] .site-back>svg>*{visibility:hidden}
+html[data-ravn-icon-notification="custom"] .rep-header-actions button[data-vs='alerts']>svg{background:var(--ravn-icon-notification) center/contain no-repeat;mask:none;-webkit-mask:none}
+html[data-ravn-icon-notification="custom"] .rep-header-actions button[data-vs='alerts']>svg>*{visibility:hidden}
+html[data-ravn-icon-rep="custom"] .rep-react[aria-pressed='false']>svg{background:var(--ravn-icon-rep) center/contain no-repeat;mask:none;-webkit-mask:none}
+html[data-ravn-icon-rep="custom"] .rep-react[aria-pressed='false']>svg>*{visibility:hidden}
+html[data-ravn-icon-rep-active="custom"] .rep-react[aria-pressed='true']>svg{background:var(--ravn-icon-rep-active) center/contain no-repeat;mask:none;-webkit-mask:none}
+html[data-ravn-icon-rep-active="custom"] .rep-react[aria-pressed='true']>svg>*{visibility:hidden}
+html[data-ravn-icon-comment="custom"] .rep-post-actions button[data-vs='comment']>svg{background:var(--ravn-icon-comment) center/contain no-repeat;mask:none;-webkit-mask:none}
+html[data-ravn-icon-comment="custom"] .rep-post-actions button[data-vs='comment']>svg>*{visibility:hidden}
+html[data-ravn-icon-share="custom"] .rep-post-actions button[data-vs='share']>svg{background:var(--ravn-icon-share) center/contain no-repeat;mask:none;-webkit-mask:none}
+html[data-ravn-icon-share="custom"] .rep-post-actions button[data-vs='share']>svg>*{visibility:hidden}
+html[data-ravn-icon-views="custom"] .rep-view-count>svg.rep-icon{background:var(--ravn-icon-views) center/contain no-repeat;mask:none;-webkit-mask:none}
+html[data-ravn-icon-views="custom"] .rep-view-count>svg.rep-icon>*{visibility:hidden}
+html[data-ravn-icon-mute="custom"] .rep-volume[aria-label='Mute video']>svg{background:var(--ravn-icon-mute) center/contain no-repeat;mask:none;-webkit-mask:none}
+html[data-ravn-icon-mute="custom"] .rep-volume[aria-label='Mute video']>svg>*{visibility:hidden}
+html[data-ravn-icon-unmute="custom"] .rep-volume[aria-label='Unmute video']>svg{background:var(--ravn-icon-unmute) center/contain no-repeat;mask:none;-webkit-mask:none}
+html[data-ravn-icon-unmute="custom"] .rep-volume[aria-label='Unmute video']>svg>*{visibility:hidden}
+html[data-ravn-icon-wings="custom"] .dm-navlink>img.dm-wing{content:var(--ravn-icon-wings);object-fit:contain}
+html[data-ravn-icon-coach="custom"] .rep-ai-link>img{content:var(--ravn-icon-coach);object-fit:contain}
