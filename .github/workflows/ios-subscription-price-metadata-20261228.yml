@@ -111,20 +111,7 @@ jobs:
               incl=[]
               for t in sorted(missing):
                   pid=mapping[t]
-                  incl.append({'type':'subscriptionPrices','id':','startDate':None},'relationships':{'subscription':{'data':{'type':'subscriptions','id':sid}},'territory':{'data':{'type':'territories','id':t}},'subscriptionPricePoint':{'data':{'type':'subscriptionPricePoints','id':pid}}}})
-              # Only create nonexistent price entries; never set a price in the UK, remove a price, alter availability or submit.
-              print(plan,'attempting',len(incl),'Apple-calculated price metadata entries while UK-only availability remains set',flush=True)
-              patch('/v1/subscriptions/'+sid,{'data':{'type':'subscriptions','id':sid,'relationships':{'prices':{'data':[{'type':p['type'],'id':p['id']} for p in incl]}}},'included':incl})
-              uk_only(sid);after=prices(sid)
-              assert all(after[k]==v for k,v in existing.items()),'Existing prices changed unexpectedly'
-              assert set(after)==set(reference),'Apple did not add all missing price entries'
-              print(plan,'verified',len(after),'price entries; UK price unchanged',str(after['GBR'][1]),'UK availability unchanged',flush=True)
-          for plan,pid in names.items():
-              a=get('/v1/subscriptions/'+products[pid])['data']['attributes']
-              uk_only(products[pid])
-              print('FINAL',plan,a['state'],flush=True)
-          PY
-+'{price-'+t+'}','attributes':{'planType':'UPFRONT','startDate':None},'relationships':{'subscription':{'data':{'type':'subscriptions','id':sid}},'territory':{'data':{'type':'territories','id':t}},'subscriptionPricePoint':{'data':{'type':'subscriptionPricePoints','id':pid}}}})
+                  incl.append({'type':'subscriptionPrices','id':chr(36)+'{price-'+t+'}','attributes':{'planType':'UPFRONT','startDate':None},'relationships':{'subscription':{'data':{'type':'subscriptions','id':sid}},'territory':{'data':{'type':'territories','id':t}},'subscriptionPricePoint':{'data':{'type':'subscriptionPricePoints','id':pid}}}})
               # Only create nonexistent price entries; never set a price in the UK, remove a price, alter availability or submit.
               print(plan,'attempting',len(incl),'Apple-calculated price metadata entries while UK-only availability remains set',flush=True)
               patch('/v1/subscriptions/'+sid,{'data':{'type':'subscriptions','id':sid,'relationships':{'prices':{'data':[{'type':p['type'],'id':p['id']} for p in incl]}}},'included':incl})
