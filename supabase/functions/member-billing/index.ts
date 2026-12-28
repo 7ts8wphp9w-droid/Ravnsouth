@@ -43,6 +43,29 @@ async function rpc(name:string,body:object){
  const r=await fetch(db+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:service,Authorization:'Bearer '+service,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(6000)});
  if(!r.ok)throw Error();return r.json();
 }
+// Native provider state never trusts a client tier or locally decoded receipt.
+// This integration remains disabled until provider sandbox and unified-gate testing pass.
+async function nativeMembership(uid:string,token:string){
+ if(env('RAVN_NATIVE_MEMBER_ACCESS_READY')!=='true')return {};
+ let known=await rpc('ravn_native_store_access',{p_member:uid});
+ if(known.fresh===true)return known;
+ let managedProvider='';
+ for(const provider of ['apple','google']){
+   const refs=await rpc('ravn_native_store_refs',{p_member:uid,p_provider:provider,p_environment:'production'});
+   if(Array.isArray(refs)&&refs.length){
+     try{
+       const refresh=await fetch(db+'/functions/v1/'+provider+'-member-billing',{method:'POST',headers:{Authorization:token,apikey:env('SUPABASE_ANON_KEY'),'Content-Type':'application/json'},body:JSON.stringify({action:'status',environment:'production'}),signal:AbortSignal.timeout(30000)});
+       if(!refresh.ok)throw Error('Native status unavailable');
+       const status=await refresh.json();
+       if(status.ready!==true)throw Error('Native status unavailable');
+       if(status.managed===true)managedProvider=provider;
+       known=await rpc('ravn_native_store_access',{p_member:uid});
+     }catch{return {...known,provider:known.provider||provider,fresh:false,unavailable:true}}
+   }
+ }
+ if(!known.provider&&managedProvider)return {provider:managedProvider,fresh:false};
+ return known;
+}
 function paid(sub:any,customer:string){
  const plan=sub.metadata?.ravn_plan,items=sub.items?.data,price=items?.[0]?.price,invoice=sub.latest_invoice,charge=invoice?.charge;
  return Object.hasOwn(plans,plan)&&sub.livemode===true&&sub.customer===customer&&sub.status==='active'&&!sub.pause_collection&&
@@ -69,11 +92,25 @@ Deno.serve(async (req:Request)=>{
     if(!user.id||!user.email_confirmed_at)return reply({},403);
 
     const {id:uid}=user;
+    const entry=await rpc('ravn_repbook_access_status',{p_member:uid,p_created:user.created_at,p_confirmed:!!user.email_confirmed_at});
+    if(entry.access!==true)return reply({issue:'signup_payment_required'},403);
     const body=await req.json(), {action,plan,coach}=body;
     if(!['status','checkout','portal','ask'].includes(action))return reply({},400);
     if(['checkout','portal'].includes(action)&&![origin,'https://www.ravnsouth.com'].includes(from))return reply({},403);
     const apiKey=env('OPENAI_API_KEY')||env('RAVN_COACH_API_KEY');
-    let {customer,enabled,test_until}=await rpc('ravn_billing_member',{uid});
+    let {customer,enabled,test_until,review_account,review_until}=await rpc('ravn_billing_member',{uid});
+    // Dedicated, revocable Google Play reviewer grant, not a paid subscription.
+    if(review_account===true){
+      const active=user.role==='authenticated'&&String(user.email).toLowerCase()==='google-review@ravnsouth.com'&&Number.isSafeInteger(review_until)&&review_until>Date.now()/1000&&!customer;
+      if(action==='status')return reply({ready:!!(active&&enabled&&apiKey),managed:true,tier:active?'premium':'',ends:active?review_until:0,complimentary:true});
+      if(action!=='ask')return reply({issue:'complimentary'},409);
+      if(!active||!enabled||!apiKey)return reply({issue:'disabled'});
+      const ask=prepare(body);
+      if(!ask)return reply({issue:'denied'});
+      const result=await rpc('ravn_coach_gate',{p_member:uid,p_coach:coach,p_reserve:true});
+      if(result!=='ok')return reply({issue:result});
+      return reply(await ask(apiKey));
+    }
     const hookReady=!!(await rpc('ravn_member_webhook_secret',{}));
     const ready=!!(enabled&&apiKey&&hookReady&&/^(sk|rk)_live_/.test(key));
     if(uid==='25975e36-8ade-44bb-bad9-d78173a894f7' && !customer && test_until>Date.now()/1000){
@@ -85,6 +122,21 @@ Deno.serve(async (req:Request)=>{
       const result=await rpc('ravn_coach_gate',{p_member:uid,p_coach:coach,p_reserve:true});
       if(result!=='ok')return reply({issue:result});
       return reply(await ask(apiKey));
+    }
+    // Never charge a second provider while a verified or uncertain native membership exists.
+    const native=await nativeMembership(uid,token);
+    if(native.provider||native.unavailable){
+      if(action==='checkout')return reply({issue:'store_managed'},409);
+      if(action==='portal'&&native.provider)return reply({issue:'store_managed',provider:native.provider},409);
+      if(action==='status'&&!customer)return reply({ready:!!(enabled&&apiKey),managed:true,provider:native.provider||'apple',tier:native.fresh===true?native.tier:'',ends:native.fresh===true?native.ends:0});
+      if(action==='ask'&&native.fresh===true&&[coach,'both','premium'].includes(native.tier)){
+        if(!enabled||!apiKey)return reply({issue:'disabled'});
+        const ask=prepare(body);
+        if(!ask)return reply({issue:'denied'});
+        const result=await rpc('ravn_native_paid_coach',{p_member:uid,p_coach:coach});
+        if(result==='ok')return reply(await ask(apiKey));
+        if(!customer||result!=='denied')return reply({issue:result});
+      }
     }
     if(action==='checkout'){
       if(!ready||typeof plan!=='string'||!Object.hasOwn(plans,plan))return reply({},403);
@@ -105,11 +157,12 @@ Deno.serve(async (req:Request)=>{
     if(action==='status'||action==='ask')await syncMember(customer,sub,observed);
     const managed=current.length>0||list.has_more;
     const tier=sub?.metadata?.ravn_plan||'';
-    if(action==='status')return reply({ready,managed,tier,ends:sub?.current_period_end});
+    if(action==='status'){if(!sub&&native.provider)return reply({ready:!!(enabled&&apiKey),managed:true,provider:native.provider,tier:native.fresh===true?native.tier:'',ends:native.fresh===true?native.ends:0});return reply({ready,managed,tier,ends:sub?.current_period_end});}
     if(!ready)return reply({issue:'disabled'});
     if(action==='ask'){
       const ask=prepare(body);
       if(!ask||!sub||![coach,'both','premium'].includes(tier))return reply({issue:'denied'});
+      if(env('RAVN_NATIVE_MEMBER_ACCESS_READY')==='true')await rpc('ravn_native_release_inactive_period',{p_member:uid});
       const result=await rpc('ravn_paid_coach',{uid,cid:customer,sid:sub.id,tier,who:coach,start_at:new Date(sub.current_period_start*1000),end_at:new Date(sub.current_period_end*1000)});
       if(result!=='ok')return reply({issue:result});
       return reply(await ask(apiKey));
@@ -174,3 +227,4 @@ function cleanCoachText(value:string){
  .replace(/(^|[\s(])([*_])([^\s*_](?:[^*_\n]*?[^\s*_])?)\2(?=[\s.,!?:;)]|$)/g,'$1$3')
  .replace(/\n{3,}/g,'\n\n').trim()
 }
+

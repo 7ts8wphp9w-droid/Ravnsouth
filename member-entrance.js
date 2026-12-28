@@ -1,7 +1,7 @@
 (() => {
   const previousRender=render;
   let account=null, ready=false, issue='', destination='/repbook',generation=0;
-  let awaitingConfirmation=null;
+  let awaitingConfirmation=null,paymentAccount=null,paymentPending=false,paymentBusy=false,paymentNotice='';
   let verificationEmail='',verificationMessage='',resendAvailableAt=0,resendTimer=null,resendPending=false,gatewayPending=false;
   const resendCooldown=60;
   const verificationSeconds=()=>Math.max(0,Math.ceil((resendAvailableAt-Date.now())/1000));
@@ -35,23 +35,23 @@
     clearTimeout(resendTimer);
     const verify=route==='/verify-email';
     const auth=recovering||forgot||verify||route==='/signup'||route==='/login';
-    if(route==='/contact' || route==='/privacy' || route==='/terms' || route==='/disclaimer' || (ready && account && !auth && route!=='/')){
+    if(route==='/contact' || route==='/privacy' || route==='/terms' || route==='/disclaimer' || (ready && account && !auth && route!=='/' && route!=='/join-payment')){
       document.body.classList.remove('gateway-active');
       previousRender();
       return;
     }
-    if(!auth && route!=='/' && /^\/[a-z0-9/-]+$/i.test(route)){
+    if(!auth && route!=='/' && route!=='/join-payment' && /^\/[a-z0-9/-]+$/i.test(route)){
       const target=location.hash.slice(1);
       destination=onJournal()&&/^\/[a-z/-]+\?section=[a-z]+$/.test(target)?target:route;
     }
     document.body.classList.remove('repbook-social','arena-active');
     document.body.classList.add('gateway-active');
     const signup=route==='/signup';
-    const welcome=ready&&!issue&&!account&&!awaitingConfirmation&&!auth;
+    const welcome=ready&&!issue&&!account&&!awaitingConfirmation&&!paymentAccount&&!auth;
     let body;
     if(issue)body='<p role="alert">'+esc(issue)+'</p><button class="gate-primary" data-retry>Try again</button>';
     else if(!ready)body='<p role="status">Opening ravnsouth…</p>';
-    else if(recovering && (account || awaitingConfirmation))body=`<form class="gate-form" id="new-password-form"><h1>Set a new password</h1>
+    else if(recovering && (account || awaitingConfirmation || paymentAccount))body=`<form class="gate-form" id="new-password-form"><h1>Set a new password</h1>
       <label>New password<input name="password" type="password" minlength="8" autocomplete="new-password" required></label>
       <label>Confirm password<input name="repeat" type="password" autocomplete="new-password" required></label>
       <p role="status"></p><button class="gate-primary">Save new password</button></form>`;
@@ -60,6 +60,7 @@
       <label>Email<input name="email" type="email" autocomplete="email" required></label>
       <p role="status">${recovering?'Open a fresh recovery link to continue.':''}</p><button class="gate-primary">Send reset link</button></form>`;
     else if(awaitingConfirmation)body=`<form class="gate-form" id="age-confirmation-form"><h1>Confirm your age</h1>${ageField}<p role="status"></p><button class="gate-primary">Continue</button><button type="button" class="gate-secondary" data-logout>Log out</button></form>`;
+    else if(paymentAccount)body=`<section class="gate-form" aria-labelledby="join-payment-title"><h1 id="join-payment-title">Complete your membership</h1><p>Join Ravnsouth for £4.99, paid once. Access Repbook, Arena and your Journal. Training, nutrition and live AI coaching are separate optional subscriptions.</p><p>Already paid in the app? <a href="#/contact">Contact us to restore your access</a> — do not pay twice.</p><p role="status" aria-live="polite">${esc(paymentNotice||(paymentPending?'Your payment is pending. Resume checkout or check payment status.':'You must complete the one-time payment before entering member areas.'))}</p><button type="button" class="gate-primary" data-join-payment="checkout" ${paymentBusy?'disabled':''}>${paymentPending?'Resume secure checkout':'Pay £4.99 once'}</button><button type="button" class="gate-secondary" data-join-payment="status" ${paymentBusy?'disabled':''}>Check payment status</button><button type="button" class="gate-secondary" data-logout>Log out</button></section>`;
     else if(account)body='<nav><a class="gate-primary" style="width:min(100%, 15rem)" href="#/home">Enter site</a></nav>';
     else if(verify)body=`<form class="gate-form" id="verify-email-form">
       <h1 id="verify-email-heading" tabindex="-1">Verify your email</h1>
@@ -75,22 +76,22 @@
       <label>Email<input name="email" type="email" autocomplete="email" value="${esc(verificationEmail)}" required></label>
       <label>Password<input name="password" type="password" autocomplete="${signup?'new-password':'current-password'}" ${signup?'minlength="8" aria-describedby="password-hint"':''} required></label>
       ${signup?'<p class="mini" id="password-hint">Use at least 8 characters.</p>':''}
-      ${signup?ageField+agreementField:''}
-      <p role="status" aria-live="polite" id="gate-status">${gatewayPending?'Please wait…':''}</p><button class="gate-primary" ${gatewayPending?'disabled':''}>${signup?'Create free account':'Log in'}</button>
+      ${signup?'<p>Membership costs £4.99 once. Optional subscriptions are separate.</p>'+ageField+agreementField:''}
+      <p role="status" aria-live="polite" id="gate-status">${gatewayPending?'Please wait…':''}</p><button class="gate-primary" ${gatewayPending?'disabled':''}>${signup?'Create account':'Log in'}</button>
       ${signup?'':'<a href="#/forgot-password">Forgot password?</a>'}
       <a href="#/verify-email">Need a verification email?</a>
-      <a href="#/${signup?'login':'signup'}">${signup?'Already a member? Log in':'Create a free account'}</a></form>`;
-    else body='<h1 class="welcome-title">Welcome to Ravnsouth</h1><p class="welcome-copy">Start your fitness journey at your own pace. Track your progress in your private Journal, share your wins in Repbook and take on challenges in Arena. Earn badges and trophies as you reach new milestones.</p><nav><a class="gate-primary" href="#/signup">Sign up free</a><a class="gate-secondary" href="#/login">Log in</a></nav>';
+      <a href="#/${signup?'login':'signup'}">${signup?'Already a member? Log in':'Create an account'}</a></form>`;
+    else body='<h1 class="welcome-title">Welcome to Ravnsouth</h1><p class="welcome-copy">Start your fitness journey at your own pace. Track your progress in your private Journal, share your wins in Repbook and take on challenges in Arena. Earn badges and trophies as you reach new milestones.</p><nav><a class="gate-primary" href="#/signup">Join for £4.99</a><a class="gate-secondary" href="#/login">Log in</a></nav>';
     if(welcome&&community.referral&&route==='/repbook/challenges/'+community.referral.target_challenge){
-      body='<h1 class="welcome-title">Arena Challenge</h1><p class="welcome-copy">Join ravnsouth free to watch the challenge, give Reps or post your own entry.</p><nav><a class="gate-primary" href="#/signup">Sign up free</a><a class="gate-secondary" href="#/login">Log in</a></nav>';
+      body='<h1 class="welcome-title">Arena Challenge</h1><p class="welcome-copy">Join Ravnsouth to watch the challenge, give Reps or post your own entry.</p><nav><a class="gate-primary" href="#/signup">Join for £4.99</a><a class="gate-secondary" href="#/login">Log in</a></nav>';
     }
-    document.getElementById('app').innerHTML=`<main class="gate${welcome?' gate-welcome':''}">${auth?pageBack(forgot&&!recovering?'/login':'/'):''}<section class="gate-brand"><img src="./assets/ravn-angular-logo.png" alt="ravnsouth">${body}<p class="mini"><a href="#/contact">Safety reports and appeals</a></p></section>${!auth&&ready&&!issue&&!awaitingConfirmation?'<section class="gate-community"><a class="gate-book" href="#/repbook"><span><img class="repbook-app-symbol" src="./assets/welcome-app-icon.svg" alt=""></span><strong>Repbook</strong></a>'+(account?'':'<a class="gate-book gate-arena" href="#/arena"><strong>Arena</strong></a>')+'</section>':''}</main>`;
+    document.getElementById('app').innerHTML=`<main class="gate${welcome?' gate-welcome':''}">${auth?pageBack(forgot&&!recovering?'/login':'/'):''}<section class="gate-brand"><img src="./assets/ravn-angular-logo.png" alt="ravnsouth">${body}<p class="mini"><a href="#/contact">Safety reports and appeals</a></p></section>${!auth&&ready&&!issue&&!awaitingConfirmation&&!paymentAccount?'<section class="gate-community"><a class="gate-book" href="#/repbook"><span><img class="repbook-app-symbol" src="./assets/welcome-app-icon.svg" alt=""></span><strong>Repbook</strong></a>'+(account?'':'<a class="gate-book gate-arena" href="#/arena"><strong>Arena</strong></a>')+'</section>':''}</main>`;
     if(verify)updateResendButton();
   };
   async function session(user){
     if(!awaitingConfirmation && user?.id===account?.id && ready && !issue)return;
     const ticket=++generation;
-    account=null;awaitingConfirmation=null;ready=false;issue='';community.clear();premiumSandbox.reset();memberBilling.reset();
+    account=null;awaitingConfirmation=null;paymentAccount=null;paymentPending=false;paymentBusy=false;paymentNotice='';ready=false;issue='';community.clear();premiumSandbox.reset();memberBilling.reset();
     s=structuredClone(defaults);render();
     try{
       if(user && user.user_metadata?.age_16_plus_declared!==true){
@@ -100,6 +101,16 @@
         return;
       }
       if(user){
+        // Gate before any community initialization, protected route or referral grant.
+        if(!user.email_confirmed_at)throw Error('Verify your email to continue.');
+        const {data:entry,error}=await community.client.functions.invoke('repbook-access',{body:{action:'status'}});
+        if(ticket!==generation)return;
+        if(error||!entry||typeof entry.access!=='boolean'||typeof entry.required!=='boolean')throw Error('Unable to verify membership. Please try again.');
+        if(!entry.access){
+          paymentAccount=user;paymentPending=entry.pending===true;ready=true;
+          if(!recovering&&path()!=='/join-payment')navto('/join-payment');
+          render();return;
+        }
         const referredChallenge=await community.prepare(user);
         if(ticket!==generation)return;
         if(referredChallenge&&destination==='/repbook')destination='/repbook/challenges/'+referredChallenge;
@@ -113,12 +124,33 @@
       }
       ready=true;
       if(account){verificationEmail='';verificationMessage='';resendAvailableAt=0;}
-      if(account && !recovering && (['/signup','/login','/verify-email'].includes(path())||!location.hash.startsWith('#/')))navto(destination);
+      if(account && !recovering && (['/signup','/login','/verify-email','/join-payment'].includes(path())||!location.hash.startsWith('#/')))navto(destination);
     }catch(e){if(ticket===generation)issue=e.message}
     if(ticket===generation){render();if(account)void (premiumSandbox.enabled()?premiumSandbox:memberBilling).refresh()}
   }
   save=()=>{if(account)localStorage.setItem('ravn-member-'+account.id,JSON.stringify(s))};
   document.addEventListener('click',async event=>{
+    const payment=event.target.closest('[data-join-payment]');
+    if(payment){
+      if(!paymentAccount||paymentBusy)return;
+      const pendingUser=paymentAccount,ticket=generation;
+      paymentBusy=true;paymentNotice='Checking secure payment…';render();
+      try{
+        const {data,error}=await community.client.functions.invoke('repbook-access',{body:{action:payment.dataset.joinPayment}});
+        if(ticket!==generation)return;
+        if(error||!data||typeof data.access!=='boolean')throw Error();
+        if(data.access===true){paymentBusy=false;await session(pendingUser);return;}
+        paymentPending=data.pending===true;
+        if(data.url){
+          const url=new URL(data.url);
+          if(url.origin!=='https://checkout.stripe.com')throw Error();
+          location.assign(url.href);return;
+        }
+        paymentNotice=data.issue==='support'||data.issue==='store_or_pending'?'A previous payment needs reconciliation. Contact support before paying again.':paymentPending?'Your previous checkout is still pending. No duplicate charge will be created.':'No payment confirmed yet. You can start checkout.';
+      }catch{if(ticket===generation)paymentNotice='Payment could not be verified. Please retry or contact support before paying again.';}
+      finally{if(ticket===generation){paymentBusy=false;render();}}
+      return;
+    }
     if(event.target.closest('[data-retry]'))location.reload();
     if(event.target.closest('[data-logout]')){
       const {error}=await community.client.auth.signOut({scope:'local'});

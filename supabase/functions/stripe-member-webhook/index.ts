@@ -1,3 +1,4 @@
+import {signupMeta,fulfillSignup,signupSessionPath,stripeId,signupPrice,signupFee} from './repbook-payment.ts';
 const env=(key:string)=>Deno.env.get(key)?.trim()||'';
 const db=env('SUPABASE_URL'),service=env('SUPABASE_SERVICE_ROLE_KEY');
 const origin='https://ravnsouth.com';
@@ -21,7 +22,7 @@ async function stripe(path:string,fields?:Record<string,string>,idem?:string){
   if(! /^(sk|rk)_live_/.test(key)) throw Error('Unavailable');
   const r=await fetch('https://api.stripe.com/v1/'+path,{
     method:fields?'POST':'GET',
-    headers:{Authorization:'Bearer '+key,'Stripe-Version':'2024-06-20',
+    headers:{Authorization:'Bearer '+key,'Stripe-Version':path.startsWith('checkout/sessions/')?'2026-12-16.endive':'2024-06-20',
       ...(idem?{'Idempotency-Key':idem}:{})},
     body:fields?new URLSearchParams(fields):undefined,
     signal:AbortSignal.timeout(9000)
@@ -44,7 +45,7 @@ function paid(sub:any,customer:string){
  sub.current_period_start<=Date.now()/1000&&sub.current_period_end>Date.now()/1000;
 }
 
-const eventTypes=new Set(['checkout.session.completed','checkout.session.async_payment_succeeded','checkout.session.async_payment_failed','customer.subscription.created','customer.subscription.updated','customer.subscription.deleted','customer.subscription.paused','customer.subscription.resumed','invoice.paid','invoice.payment_failed','charge.refunded','charge.dispute.created','radar.early_fraud_warning.created']);
+const eventTypes=new Set(['checkout.session.completed','checkout.session.async_payment_succeeded','checkout.session.async_payment_failed','checkout.session.expired','customer.subscription.created','customer.subscription.updated','customer.subscription.deleted','customer.subscription.paused','customer.subscription.resumed','invoice.paid','invoice.payment_failed','charge.refunded','charge.dispute.created','radar.early_fraud_warning.created']);
 const encoder=new TextEncoder();
 async function verify(body:string,header:string,secret:string){
  const fields=header.split(',').map(p=>p.trim().split('='));
@@ -60,7 +61,7 @@ async function verify(body:string,header:string,secret:string){
  return false;
 }
 function id(value:any){return typeof value==='string'?value:typeof value?.id==='string'?value.id:'';}
-let healthCache:{at:number,ok:boolean}|undefined;
+let healthCache:{at:number,ok:boolean,signupReady?:boolean}|undefined;
 Deno.serve(async(req:Request)=>{
  const reply=(data:object,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','Access-Control-Allow-Origin':'*'}});
  if(req.method==='GET'){
@@ -69,7 +70,11 @@ Deno.serve(async(req:Request)=>{
    healthCache={at:Date.now(),ok:typeof secret==='string'&&secret.startsWith('whsec_')&&price.id===priceIds.premium&&price.livemode===true&&price.active===true};}
    catch(e){console.warn('Ravnsouth billing readiness: '+(!key?'live Stripe credential is not configured':e instanceof Error&&/^Stripe [0-9]+$/.test(e.message)?e.message:'server configuration or network issue'));healthCache={at:Date.now(),ok:false};}
   }
-  return reply({endpoint:'ravnsouth-member-webhook',billingReady:healthCache.ok},healthCache.ok?200:503);
+  if(healthCache.ok&&typeof healthCache.signupReady!=='boolean'){
+   try{const p=await stripe('prices/'+signupPrice);healthCache.signupReady=p.id===signupPrice&&p.livemode===true&&p.active===true&&p.type==='one_time'&&p.currency==='gbp'&&p.unit_amount===signupFee;}
+   catch{healthCache.signupReady=false;}
+  }
+  return reply({endpoint:'ravnsouth-member-webhook',billingReady:healthCache.ok,signupReady:healthCache.signupReady===true},healthCache.ok?200:503);
  }
  if(req.method!=='POST')return reply({},405);
  const signature=req.headers.get('stripe-signature');
@@ -85,6 +90,28 @@ Deno.serve(async(req:Request)=>{
   if(event.livemode!==true||typeof event.id!=='string'||!/^evt_[A-Za-z0-9]+$/.test(event.id)||!eventTypes.has(event.type))return reply({ignored:true});
   const obj=event.data?.object;
   if(!obj)return reply({},400);
+  // Signup checkout is separate from subscriptions and doesn't depend on a Stripe customer mapping.
+  if(event.type.startsWith('checkout.session.')&&signupMeta(obj)){
+   const observed=new Date().toISOString();
+   const session=await stripe(signupSessionPath(obj.id));
+   const result=await fulfillSignup(session,rpc,observed);
+   return reply({received:true,result});
+  }
+  if(['charge.refunded','charge.dispute.created','radar.early_fraud_warning.created'].includes(event.type)){
+   const charge=event.type==='charge.refunded'?obj:await stripe('charges/'+encodeURIComponent(stripeId(obj.charge)));
+   const pi=stripeId(charge.payment_intent);
+   if(pi&&/^pi_[A-Za-z0-9]+$/.test(pi)){
+    let attempt=await rpc('ravn_repbook_stripe_attempt',{p_member:null,p_attempt:null,p_payment:pi});
+    if(!attempt.id&&signupMeta(charge))attempt=await rpc('ravn_repbook_stripe_attempt',{p_member:charge.metadata.ravn_member,p_attempt:charge.metadata.ravn_attempt,p_payment:null});
+    if(attempt.id&&attempt.session){
+     if(event.type==='radar.early_fraud_warning.created')await rpc('ravn_stripe_risk_hold',{charge_id:charge.id,evt:event.id});
+     const observed=new Date().toISOString();
+     const session=await stripe(signupSessionPath(attempt.session));
+     const result=await fulfillSignup(session,rpc,observed);
+     return reply({received:true,result});
+    }
+   }
+  }
   let customer=id(obj.customer),chargeId='';
   if(event.type==='charge.dispute.created'||event.type==='radar.early_fraud_warning.created'){
     chargeId=id(obj.charge);
