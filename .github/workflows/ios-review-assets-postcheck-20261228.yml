@@ -44,6 +44,7 @@ jobs:
           aid='6849974393'
           app=get('/v1/apps/'+aid)['data']
           assert app['attributes']['bundleId']=='com.ravnsouth.repbook'
+          print('APP PRIMARY LOCALE',app['attributes'].get('primaryLocale'))
           versions,_=rows('/v1/apps/'+aid+'/appStoreVersions',{'filter[platform]':'IOS','limit':100})
           for v in versions:
               a=v['attributes']; b=get('/v1/appStoreVersions/'+v['id']+'/relationships/build').get('data')
@@ -77,5 +78,5 @@ jobs:
                   print(plan,'LOCALIZATIONS',[(l['attributes'].get('locale'),l['attributes'].get('state'),len(l['attributes'].get('name') or ''),len(l['attributes'].get('description') or '')) for l in sl])
                   sv,si=safe_rows('/v1/subscriptions/'+sid+'/versions',{'include':'localizations,images','limit':50})
                   print(plan,'VERSIONS',[(v['attributes'].get('version'),v['attributes'].get('state'),len((v.get('relationships',{}).get('localizations',{}).get('data') or [])),len((v.get('relationships',{}).get('images',{}).get('data') or []))) for v in sv])
-          print('Read only: no submissions, prices, build or payment changes')
+          print('Second metadata check; read only: no submissions, prices, build or payment changes')
           PY
