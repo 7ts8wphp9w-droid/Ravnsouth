@@ -1,0 +1,79 @@
+name: Ravnsouth align consumer subscription settings
+on:
+  push:
+    branches: [ops/ios-subscription-review-assets-20261228]
+    paths: ['.github/workflows/ios-subscription-consumer-settings-20261228.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet PyJWT cryptography
+      - name: Align four incomplete individual consumer subscriptions with Premium
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+        run: |
+          python - <<'PY'
+          import json,os,re,time,jwt,urllib.parse,urllib.request,urllib.error,collections
+          host='https://api.appstoreconnect.apple.com'
+          token=jwt.encode({'iss':os.environ['ASC_ISSUER_ID'],'iat':int(time.time()),'exp':int(time.time())+650,'aud':'appstoreconnect-v1'},os.environ['ASC_KEY'],algorithm='ES256',headers={'kid':os.environ['ASC_KEY_ID']})
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**k):return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def get(path,params=None):
+              url=(host+path if path.startswith('/') else path)+('?' + urllib.parse.urlencode(params) if params else '')
+              u=urllib.parse.urlsplit(url);assert u.scheme=='https' and u.netloc=='api.appstoreconnect.apple.com'
+              with opener.open(urllib.request.Request(url,headers={'Authorization':'Bearer '+token}),timeout=30) as r:return json.load(r)
+          def rows(path,params=None):
+              items=[];included=[]
+              while path:
+                  x=get(path,params);params=None;items.extend(x['data']);included.extend(x.get('included',[]));path=x.get('links',{}).get('next')
+              return items,included
+          def patch(path, data):
+              url=host+path
+              req=urllib.request.Request(url,data=json.dumps(data).encode(),method='PATCH',headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'})
+              try:
+                  with opener.open(req,timeout=30) as r:return json.load(r)
+              except urllib.error.HTTPError as e:
+                  try:errors=json.loads(e.read()).get('errors',[])
+                  except Exception:errors=[]
+                  print('PATCH failed',e.code,[(x.get('code'),x.get('title'),(x.get('source') or {}).get('pointer')) for x in errors],flush=True)
+                  raise RuntimeError('Apple rejected subscription settings change') from None
+          aid='6849974393'
+          app=get('/v1/apps/'+aid)['data']
+          assert app['attributes']['bundleId']=='com.ravnsouth.repbook'
+          expected={k:'com.ravnsouth.'+k+'.monthly' for k in ['jack','jill','both','programmes','premium']}
+          groups,_=rows('/v1/apps/'+aid+'/subscriptionGroups',{'limit':200})
+          products={}
+          for g in groups:
+              ss,_=rows('/v1/subscriptionGroups/'+g['id']+'/subscriptions',{'limit':200})
+              for s in ss:
+                  if s['attributes'].get('productId') in expected.values():
+                      assert s['attributes']['productId'] not in products
+                      products[s['attributes']['productId']]=s['id']
+          assert set(products)==set(expected.values())
+          premium=get('/v1/subscriptions/'+products[expected['premium']])['data']['attributes']
+          assert premium['marketSettings']==['APP_STORE'] and premium['multiSeatStatus']=='DISABLED'
+          for plan in ['jack','jill','both','programmes']:
+              sid=products[expected[plan]]
+              a=get('/v1/subscriptions/'+sid)['data']['attributes']
+              assert a['productId']==expected[plan] and a['subscriptionPeriod']=='ONE_MONTH'
+              assert a['state'] in ['MISSING_METADATA','READY_TO_SUBMIT']
+              if a['marketSettings']!=['APP_STORE'] or a['multiSeatStatus']!='DISABLED':
+                  patch('/v1/subscriptions/'+sid,{'data':{'type':'subscriptions','id':sid,'attributes':{'marketSettings':['APP_STORE'],'multiSeatStatus':'DISABLED'}}})
+              b=get('/v1/subscriptions/'+sid)['data']['attributes']
+              print(plan, 'before='+a['state'], 'after='+b['state'], 'markets='+str(b['marketSettings']), 'multiSeat='+b['multiSeatStatus'],flush=True)
+              assert b['marketSettings']==['APP_STORE'] and b['multiSeatStatus']=='DISABLED'
+          print('No pricing, availability, review submission, screenshot, or Premium changes performed.',flush=True)
+          time.sleep(8)
+          for plan,pid in expected.items():
+              a=get('/v1/subscriptions/'+products[pid])['data']['attributes']
+              print('FINAL',plan,a['state'],flush=True)
+          PY
