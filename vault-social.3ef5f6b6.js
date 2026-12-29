@@ -965,16 +965,22 @@ function bindMentions(dialog){
  }
  input.addEventListener('input',suggest);input.addEventListener('click',suggest);
  dialog.querySelector('[data-mention-search]').addEventListener('input',event=>{const query=event.target.value.toLowerCase().replace(/^@/,'').trim();let count=0;dialog.querySelectorAll('[data-member-option]').forEach(label=>{const person=member(label.dataset.memberOption);label.hidden=!(person.name.toLowerCase().includes(query)||person.id.includes(query));if(!label.hidden)count++});dialog.querySelector('[data-no-mentions]').hidden=count>0});
+ const picker=dialog.querySelector('.vs-tag-picker');
+ picker.addEventListener('change',event=>{
+  const choice=event.target;
+  if(!picker.hasAttribute('data-tag-single')||!choice.matches('input[name="taggedMember"]')||!choice.checked)return;
+  for(const other of picker.querySelectorAll('input[name="taggedMember"]:checked'))if(other!==choice)other.checked=false;
+ });
  dialog.addEventListener('click',event=>{if(event.target.closest('a[href^="#/repbook/member/"]'))dialog.close()});
 }
 function tagLinks(item,compact=false){const ids=cleanTags(item.tags);return ids.length?`<p class="vs-tags">${compact?'':'With '}${ids.map(id=>`<a href="#/repbook/member/${id}">@${esc(member(id).name)}</a>`).join(' ')}</p>`:''}
 function tagPicker(item,single=false){
- const ids=cleanTags(item?.tags);
+ const ids=single?cleanTags(item?.tags).slice(0,1):cleanTags(item?.tags);
  const rows=people.map(p=>{
   const id=esc(p.id),name=esc(p.name),level=Number.isSafeInteger(p.level)&&p.level>0?p.level:null,levelId='rep-tag-level-'+id;
-  return `<label data-member-option="${id}" title="${name}"><input type="${single?'radio':'checkbox'}" name="taggedMember" value="${id}" aria-label="Tag ${name}" aria-describedby="${levelId}" ${ids.includes(p.id)?'checked':''}><span class="rep-tag-profile rep-tag-picker-profile" data-initial="${esc(p.name.slice(0,1))}" aria-hidden="true">${portrait(p.id)}</span><span id="${levelId}" class="rep-tag-picker-level" aria-label="${level===null?'Level unavailable':'Level '+level}">LVL ${level??'—'}</span></label>`;
+  return `<label data-member-option="${id}" title="${name}"><input type="checkbox" name="taggedMember" value="${id}" aria-label="Tag ${name}" aria-describedby="${levelId}" ${ids.includes(p.id)?'checked':''}><span class="rep-tag-profile rep-tag-picker-profile" data-initial="${esc(p.name.slice(0,1))}" aria-hidden="true">${portrait(p.id)}</span><span class="rep-tag-picker-name" aria-hidden="true">${name}</span><span id="${levelId}" class="rep-tag-picker-level" aria-label="${level===null?'Level unavailable':'Level '+level}">LVL ${level??'—'}</span></label>`;
  }).join('');
- return `<fieldset class="vs-tag-picker"><legend>Tag people</legend><label class="rep-mention-search"><span class="rep-tag-search-label">Search members</span><input type="search" data-mention-search placeholder="Search name or @username" autocomplete="off"></label><p data-no-mentions hidden>No matching members.</p><p class="mini">Choose members to tag. </p>${rows}</fieldset>`;
+ return `<fieldset class="vs-tag-picker"${single?' data-tag-single':''}><legend>Tag people</legend><label class="rep-mention-search"><span class="rep-tag-search-label">Search members</span><input type="search" data-mention-search placeholder="Search name or @username" autocomplete="off"></label><p data-no-mentions hidden>No matching members.</p><p class="mini">${single?'Choose one member to challenge.':'Choose members to tag.'}</p>${rows}</fieldset>`;
 }
 
 function media(x){if(!x.media)return '';return editor.wrap(isVideoMedia(x)?`<video class="vs-media" data-media="${esc(x.media)}" controls playsinline preload="metadata" aria-label="Video by ${esc(member(x.author)?.name||s.name)}"></video>`:`<img class="vs-media" data-media="${esc(x.media)}" alt="${esc(x.text||'Member photo')}">`,x.effects)}
