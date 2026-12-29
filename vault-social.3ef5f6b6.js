@@ -968,7 +968,14 @@ function bindMentions(dialog){
  dialog.addEventListener('click',event=>{if(event.target.closest('a[href^="#/repbook/member/"]'))dialog.close()});
 }
 function tagLinks(item,compact=false){const ids=cleanTags(item.tags);return ids.length?`<p class="vs-tags">${compact?'':'With '}${ids.map(id=>`<a href="#/repbook/member/${id}">@${esc(member(id).name)}</a>`).join(' ')}</p>`:''}
-function tagPicker(item,single=false){const ids=cleanTags(item?.tags);return `<fieldset class="vs-tag-picker"><legend>Tag people</legend><label class="rep-mention-search"><span class="rep-tag-search-label">Search members</span><input type="search" data-mention-search placeholder="Search name or @username" autocomplete="off"></label><p data-no-mentions hidden>No matching members.</p><p class="mini">Choose members to tag. </p>${people.map(p=>`<label data-member-option="${esc(p.id)}" title="${esc(p.name)}"><input type="${single?'radio':'checkbox'}" name="taggedMember" value="${esc(p.id)}" aria-label="Tag ${esc(p.name)}" ${ids.includes(p.id)?'checked':''}><span class="rep-tag-profile rep-tag-picker-profile" data-initial="${esc(p.name.slice(0,1))}" aria-hidden="true">${portrait(p.id)}</span></label>`).join('')}</fieldset>`}
+function tagPicker(item,single=false){
+ const ids=cleanTags(item?.tags);
+ const rows=people.map(p=>{
+  const id=esc(p.id),name=esc(p.name),level=Number.isSafeInteger(p.level)&&p.level>0?p.level:null,levelId='rep-tag-level-'+id;
+  return `<label data-member-option="${id}" title="${name}"><input type="${single?'radio':'checkbox'}" name="taggedMember" value="${id}" aria-label="Tag ${name}" aria-describedby="${levelId}" ${ids.includes(p.id)?'checked':''}><span class="rep-tag-profile rep-tag-picker-profile" data-initial="${esc(p.name.slice(0,1))}" aria-hidden="true">${portrait(p.id)}</span><span id="${levelId}" class="rep-tag-picker-level" aria-label="${level===null?'Level unavailable':'Level '+level}">LVL ${level??'—'}</span></label>`;
+ }).join('');
+ return `<fieldset class="vs-tag-picker"><legend>Tag people</legend><label class="rep-mention-search"><span class="rep-tag-search-label">Search members</span><input type="search" data-mention-search placeholder="Search name or @username" autocomplete="off"></label><p data-no-mentions hidden>No matching members.</p><p class="mini">Choose members to tag. </p>${rows}</fieldset>`;
+}
 
 function media(x){if(!x.media)return '';return editor.wrap(isVideoMedia(x)?`<video class="vs-media" data-media="${esc(x.media)}" controls playsinline preload="metadata" aria-label="Video by ${esc(member(x.author)?.name||s.name)}"></video>`:`<img class="vs-media" data-media="${esc(x.media)}" alt="${esc(x.text||'Member photo')}">`,x.effects)}
 function feedMedia(item){
