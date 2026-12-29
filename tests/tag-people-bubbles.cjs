@@ -4,14 +4,15 @@ const source=fs.readFileSync(root+'vault-social.3ef5f6b6.js','utf8');
 const cut=(a,b)=>{const i=source.indexOf(a),j=source.indexOf(b,i+1);assert(i>=0&&j>i);return source.slice(i,j)};
 const functions=cut('const member=id=>','let verifiedMonth=')+cut('const cleanTags=','function mentionedIds')+cut('function bindMentions(dialog)','function tagLinks')+cut('function tagPicker(item','function media(x)')+cut('function tagPortraitFallback','function tagCard')+cut('async function loadTile(el)','const seenFeedPosts=');
 const stub=`
-const s={name:'Owner'},profilePath=null,people=[{id:'alice',name:'Alice Member',avatar:'alice.jpg'},{id:'bob',name:'Bob Example'},{id:'charlie',name:'Charlie Example',avatar:'bad.jpg'},{id:'dana',name:'Dana Example',avatar:'broken.jpg'}];
+const s={name:'Owner'},profilePath=null,people=[{id:'alice',name:'Alice Member',avatar:'alice.jpg'},{id:'bob',name:'Bob Example'},{id:'charlie',name:'Charlie Example',avatar:'bad.jpg'},{id:'dana',name:'Dana Example',avatar:'broken.jpg'},...Array.from({length:8},(_,i)=>({id:'member'+i,name:'Extra '+i}))];
 const mediaUrls=new Map();
 const esc=x=>String(x).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 const community={signed:async key=>{if(key==='bad.jpg')throw Error('unavailable');if(key==='broken.jpg')return 'data:image/png;base64,bad';return 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'}};
 window.draw=(single=false,tags=[])=>{
- const main=document.querySelector('main');
- main.innerHTML='<dialog class="vs-dialog rep-editor rep-tagging" aria-label="Tag people"><form id="vs-create"><textarea id="vs-text"></textarea><div class="rep-mention-suggestions"></div><section id="rep-tag-screen"><header class="rep-editor-head"><h2>Tag people</h2><button type="button" class="rep-glass rep-tag-done">Done</button></header>'+tagPicker({tags},single)+'</section></form></dialog>';
- const dialog=main.querySelector('dialog');
+ document.querySelector('#vs-dialog')?.remove();
+ const dialog=document.createElement('dialog');dialog.id='vs-dialog';dialog.className='vs-dialog rep-editor rep-tagging';dialog.setAttribute('aria-label','Tag people');
+ dialog.innerHTML='<form id="vs-create"><textarea id="vs-text"></textarea><div class="rep-mention-suggestions"></div><section id="rep-tag-screen"><header class="rep-editor-head"><h2>Tag people</h2><button type="button" class="rep-glass rep-tag-done">Done</button></header>'+tagPicker({tags},single)+'</section></form>';
+ document.body.append(dialog);
  bindMentions(dialog);dialog.showModal();
  dialog.querySelectorAll('[data-media]').forEach(loadTile);
 };
@@ -19,16 +20,18 @@ window.draw=(single=false,tags=[])=>{
 (async()=>{
  const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
  try{
-  const page=await browser.newPage();
-  for(const width of [320,390,430,844,1200]){
-   await page.setViewportSize({width,height:844});
-   await page.setContent('<!doctype html><body class="arena-active repbook-social"><main class="page"></main></body>');
-   for(const path of ['styles.css','vault-social.css','repbook.1809c2f0.css'])await page.addStyleTag({content:fs.readFileSync(root+path,'utf8')});
+  const index=fs.readFileSync(root+'index.html','utf8');
+  const styleChunks=[...index.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="([^"?]+)(?:\?[^"]*)?"[^>]*>|<style[^>]*>([\s\S]*?)<\/style>/gi)].map(m=>m[1]?fs.readFileSync(root+m[1].replace(/^\.\//,''),'utf8'):m[2]);
+  for(const viewport of [{width:320,height:568},{width:390,height:700},{width:393,height:690},{width:430,height:760},{width:844,height:390},{width:1200,height:800}]){
+   const {width,height}=viewport;
+   const page=await browser.newPage({viewport,isMobile:width<900,hasTouch:width<900,deviceScaleFactor:width<900?3:1});
+   await page.setContent('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body class="arena-active repbook-social"><main class="page"></main></body></html>');
+   for(const chunk of styleChunks)await page.addStyleTag({content:chunk});
    await page.addScriptTag({content:'(()=>{'+functions+stub+'})()'});
    await page.evaluate(()=>window.draw(false,['bob']));
    const rows=page.locator('label[data-member-option]');
-   assert.equal(await rows.count(),4);
-   assert.equal(await rows.locator('.rep-tag-picker-profile').count(),4);
+   assert.equal(await rows.count(),12);
+   assert.equal(await rows.locator('.rep-tag-picker-profile').count(),12);
    assert.equal(await rows.locator('a').count(),0);
    assert.equal(await page.getByRole('checkbox',{name:'Tag Bob Example'}).isChecked(),true);
    assert.equal(await rows.nth(0).locator('img').count(),1);
@@ -38,14 +41,37 @@ window.draw=(single=false,tags=[])=>{
    assert.equal(await rows.nth(2).locator('.vs-avatar').innerText(),'C');
    await rows.nth(3).locator('span.vs-avatar').waitFor();
    assert.equal(await rows.nth(3).locator('.vs-avatar').innerText(),'D');
-   for(const row of await rows.all()){
-    const control=await row.locator('input').boundingBox(),bubble=await row.locator('.rep-tag-picker-profile').boundingBox(),rect=await row.boundingBox();
-    assert.equal(bubble.width,48);assert.equal(bubble.height,48);
-    assert(control.x<bubble.x&&bubble.x+bubble.width<=rect.x+rect.width+1);
-    assert(Math.abs(bubble.x+bubble.width-rect.x-rect.width)<=2);
-    assert(bubble.x>=0&&bubble.x+bubble.width<=width);
-    assert(!/Alice Member|Bob Example|Charlie Example|Dana Example/.test(await row.innerText()));
+   async function verifyLayout(){
+    const geometry=await page.evaluate(()=>{
+     const dialog=document.querySelector('#vs-dialog'),dr=dialog.getBoundingClientRect(),vw=window.visualViewport?.width||innerWidth;
+     const elements=[dialog,dialog.querySelector('form'),dialog.querySelector('#rep-tag-screen'),dialog.querySelector('fieldset')];
+     const overflow=elements.map(el=>({tag:el.tagName,scroll:el.scrollWidth,client:el.clientWidth})).filter(el=>el.scroll>el.client+1);
+     dialog.scrollLeft=1000;
+     const horizontallyScrolled=dialog.scrollLeft;
+     dialog.scrollLeft=0;
+     const rows=[...dialog.querySelectorAll('label[data-member-option]:not([hidden])')].map(row=>{
+      const r=row.getBoundingClientRect(),b=row.querySelector('.rep-tag-picker-profile').getBoundingClientRect(),c=row.querySelector('input').getBoundingClientRect();
+      return {rowWidth:r.width,rowHeight:r.height,rowLeft:r.left,rowRight:r.right,rowBottom:r.bottom,controlWidth:c.width,controlHeight:c.height,controlLeft:c.left,controlRight:c.right,pillWidth:b.width,pillHeight:b.height,pillLeft:b.left,pillRight:b.right,pillRadius:getComputedStyle(row.querySelector('.rep-tag-picker-profile')).borderRadius};
+     });
+     const search=dialog.querySelector('[data-mention-search]').getBoundingClientRect();
+     return {overflow,horizontallyScrolled,dialogLeft:dr.left,dialogRight:dr.right,dialogBottom:dr.bottom,vw,searchLeft:search.left,searchRight:search.right,rows,scrollHeight:dialog.scrollHeight,clientHeight:dialog.clientHeight};
+    });
+    assert.deepEqual(geometry.overflow,[],JSON.stringify(geometry));
+    assert.equal(geometry.horizontallyScrolled,0);
+    assert(geometry.dialogLeft>=-1&&geometry.dialogRight<=geometry.vw+1);
+    assert(geometry.searchLeft>=geometry.dialogLeft&&geometry.searchRight<=geometry.dialogRight);
+    for(const r of geometry.rows){
+     assert.equal(r.controlWidth,22);assert.equal(r.controlHeight,22);
+     assert.equal(r.pillWidth,56);assert.equal(r.pillHeight,30);assert.equal(r.pillRadius,'999px');
+     assert(r.rowHeight>=44&&r.rowHeight<=45,JSON.stringify(r));
+     assert(r.controlLeft>=r.rowLeft&&r.controlRight<r.pillLeft&&r.pillRight<=r.rowRight);
+     assert(r.rowRight<=geometry.dialogRight&&r.pillRight<=geometry.vw,JSON.stringify(r));
+     assert(r.rowRight-r.pillRight<=6);
+    }
+    if(width===390&&height===700){assert(geometry.rows.at(-1).rowBottom<=geometry.dialogBottom,JSON.stringify(geometry))}
+    for(const row of await rows.all())assert(!/Alice Member|Bob Example|Charlie Example|Dana Example/.test(await row.innerText()));
    }
+   await verifyLayout();
    await rows.nth(0).locator('.rep-tag-picker-profile').click();
    assert.equal(await page.getByRole('checkbox',{name:'Tag Alice Member'}).isChecked(),true);
    assert.equal(await page.getByRole('checkbox',{name:'Tag Bob Example'}).isChecked(),true);
@@ -63,16 +89,18 @@ window.draw=(single=false,tags=[])=>{
    assert.equal(await rows.filter({visible:true}).count(),0);
    assert.equal(await page.locator('[data-no-mentions]').isVisible(),true);
    await search.fill('');
-   assert.equal(await rows.filter({visible:true}).count(),4);
+   assert.equal(await rows.filter({visible:true}).count(),12);
    assert.equal(await page.locator('[data-no-mentions]').isVisible(),false);
    assert.equal(await page.getByRole('checkbox',{name:'Tag Bob Example'}).isChecked(),true);
    assert.equal(await page.getByRole('button',{name:'Done'}).isVisible(),true);
    await page.evaluate(()=>{document.querySelector('dialog').close();window.draw(true,['bob'])});
    assert.equal(await page.getByRole('radio',{name:'Tag Bob Example'}).isChecked(),true);
+   await verifyLayout();
    await rows.nth(0).locator('.rep-tag-picker-profile').click();
    assert.equal(await page.getByRole('radio',{name:'Tag Alice Member'}).isChecked(),true);
    assert.equal(await page.getByRole('radio',{name:'Tag Bob Example'}).isChecked(),false);
-   console.log('PASS Tag People',width);
+   console.log('PASS compact Tag People (both selection modes)',width,height);
+   await page.close();
   }
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exit(1)});
