@@ -4,7 +4,7 @@ const source=fs.readFileSync(root+'vault-social.3ef5f6b6.js','utf8');
 const cut=(a,b)=>{const i=source.indexOf(a),j=source.indexOf(b,i+1);assert(i>=0&&j>i);return source.slice(i,j)};
 const functions=cut('const member=id=>','let verifiedMonth=')+cut('const cleanTags=','function mentionedIds')+cut('function bindMentions(dialog)','function tagLinks')+cut('function tagPicker(item','function media(x)')+cut('function tagPortraitFallback','function tagCard')+cut('async function loadTile(el)','const seenFeedPosts=');
 const stub=`
-const s={name:'Owner'},profilePath=null,people=[{id:'alice',name:'Alice Member',avatar:'alice.jpg'},{id:'bob',name:'Bob Example'},{id:'charlie',name:'Charlie Example',avatar:'bad.jpg'},{id:'dana',name:'Dana Example',avatar:'broken.jpg'},...Array.from({length:8},(_,i)=>({id:'member'+i,name:'Extra '+i}))];
+const s={name:'Owner'},profilePath=null,people=[{id:'alice',name:'Alice Member',avatar:'alice.jpg',level:7},{id:'bob',name:'Bob Example',level:3},{id:'charlie',name:'Charlie Example',avatar:'bad.jpg',level:5},{id:'dana',name:'Dana Example',avatar:'broken.jpg',level:null},...Array.from({length:8},(_,i)=>({id:'member'+i,name:'Extra '+i,level:i+1}))];
 const mediaUrls=new Map();
 const esc=x=>String(x).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 const community={signed:async key=>{if(key==='bad.jpg')throw Error('unavailable');if(key==='broken.jpg')return 'data:image/png;base64,bad';return 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'}};
@@ -32,6 +32,12 @@ window.draw=(single=false,tags=[])=>{
    const rows=page.locator('label[data-member-option]');
    assert.equal(await rows.count(),12);
    assert.equal(await rows.locator('.rep-tag-picker-profile').count(),12);
+   assert.equal(await rows.locator('.rep-tag-picker-level').count(),12);
+   assert.equal(await rows.nth(0).locator('.rep-tag-picker-level').innerText(),'LVL 7');
+   assert.equal(await rows.nth(1).locator('.rep-tag-picker-level').innerText(),'LVL 3');
+   assert.equal(await rows.nth(2).locator('.rep-tag-picker-level').innerText(),'LVL 5');
+   assert.equal(await rows.nth(3).locator('.rep-tag-picker-level').innerText(),'LVL —');
+   assert.equal(await rows.nth(0).locator('input').getAttribute('aria-describedby'),'rep-tag-level-alice');
    assert.equal(await rows.locator('a').count(),0);
    assert.equal(await page.getByRole('checkbox',{name:'Tag Bob Example'}).isChecked(),true);
    assert.equal(await rows.nth(0).locator('img').count(),1);
@@ -50,8 +56,8 @@ window.draw=(single=false,tags=[])=>{
      const horizontallyScrolled=dialog.scrollLeft;
      dialog.scrollLeft=0;
      const rows=[...dialog.querySelectorAll('label[data-member-option]:not([hidden])')].map(row=>{
-      const r=row.getBoundingClientRect(),b=row.querySelector('.rep-tag-picker-profile').getBoundingClientRect(),c=row.querySelector('input').getBoundingClientRect();
-      return {rowWidth:r.width,rowHeight:r.height,rowLeft:r.left,rowRight:r.right,rowBottom:r.bottom,controlWidth:c.width,controlHeight:c.height,controlLeft:c.left,controlRight:c.right,pillWidth:b.width,pillHeight:b.height,pillLeft:b.left,pillRight:b.right,pillRadius:getComputedStyle(row.querySelector('.rep-tag-picker-profile')).borderRadius};
+      const input=row.querySelector('input'),r=row.getBoundingClientRect(),b=row.querySelector('.rep-tag-picker-profile').getBoundingClientRect(),c=input.getBoundingClientRect(),l=row.querySelector('.rep-tag-picker-level').getBoundingClientRect(),style=getComputedStyle(input);
+      return {rowWidth:r.width,rowHeight:r.height,rowLeft:r.left,rowRight:r.right,rowBottom:r.bottom,controlWidth:c.width,controlHeight:c.height,controlLeft:c.left,controlRight:c.right,avatarWidth:b.width,avatarHeight:b.height,avatarLeft:b.left,avatarRight:b.right,pillRadius:getComputedStyle(row).borderRadius,levelLeft:l.left,levelRight:l.right,appearance:style.appearance,background:style.backgroundColor,backgroundImage:style.backgroundImage,before:getComputedStyle(input,'::before').content,after:getComputedStyle(input,'::after').content,selected:input.checked};
      });
      const search=dialog.querySelector('[data-mention-search]').getBoundingClientRect();
      return {overflow,horizontallyScrolled,dialogLeft:dr.left,dialogRight:dr.right,dialogBottom:dr.bottom,vw,searchLeft:search.left,searchRight:search.right,rows,scrollHeight:dialog.scrollHeight,clientHeight:dialog.clientHeight};
@@ -61,12 +67,15 @@ window.draw=(single=false,tags=[])=>{
     assert(geometry.dialogLeft>=-1&&geometry.dialogRight<=geometry.vw+1);
     assert(geometry.searchLeft>=geometry.dialogLeft&&geometry.searchRight<=geometry.dialogRight);
     for(const r of geometry.rows){
-     assert.equal(r.controlWidth,22);assert.equal(r.controlHeight,22);
-     assert.equal(r.pillWidth,56);assert.equal(r.pillHeight,30);assert.equal(r.pillRadius,'999px');
+     assert.equal(r.controlWidth,17);assert.equal(r.controlHeight,17);
+     assert.equal(r.avatarWidth,36);assert.equal(r.avatarHeight,36);assert.equal(r.pillRadius,'999px');
      assert(r.rowHeight>=44&&r.rowHeight<=45,JSON.stringify(r));
-     assert(r.controlLeft>=r.rowLeft&&r.controlRight<r.pillLeft&&r.pillRight<=r.rowRight);
-     assert(r.rowRight<=geometry.dialogRight&&r.pillRight<=geometry.vw,JSON.stringify(r));
-     assert(r.rowRight-r.pillRight<=6);
+     assert(r.controlLeft>=r.rowLeft&&r.controlRight<r.avatarLeft&&r.avatarRight<r.levelLeft&&r.levelRight<=r.rowRight);
+     assert(r.rowRight<=geometry.dialogRight&&r.levelRight<=geometry.vw,JSON.stringify(r));
+     assert(r.rowRight-r.levelRight<=14);
+     assert.equal(r.appearance,'none');assert.equal(r.backgroundImage,'none');
+     assert.equal(r.before,'none');assert.equal(r.after,'none');
+     assert.equal(r.background,r.selected?'rgb(183, 69, 255)':'rgb(8, 7, 11)');
     }
     if(width===390&&height===700){assert(geometry.rows.at(-1).rowBottom<=geometry.dialogBottom,JSON.stringify(geometry))}
     for(const row of await rows.all())assert(!/Alice Member|Bob Example|Charlie Example|Dana Example/.test(await row.innerText()));
@@ -99,7 +108,8 @@ window.draw=(single=false,tags=[])=>{
    await rows.nth(0).locator('.rep-tag-picker-profile').click();
    assert.equal(await page.getByRole('radio',{name:'Tag Alice Member'}).isChecked(),true);
    assert.equal(await page.getByRole('radio',{name:'Tag Bob Example'}).isChecked(),false);
-   console.log('PASS compact Tag People (both selection modes)',width,height);
+   await verifyLayout();
+   console.log('PASS integrated glass Tag People with real levels, solid selection LEDs and both modes',width,height);
    await page.close();
   }
  }finally{await browser.close()}

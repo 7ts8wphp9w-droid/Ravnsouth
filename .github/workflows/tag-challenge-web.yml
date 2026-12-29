@@ -1,7 +1,7 @@
 name: Tag Challenge web regression
 on:
   push:
-    branches: [web/tag-challenge-1.0.10, web/tag-profile-bubbles, web/tag-people-bubbles, web/tag-people-pills]
+    branches: [web/tag-challenge-1.0.10, web/tag-profile-bubbles, web/tag-people-bubbles, web/tag-people-pills, web/tag-member-glass]
     paths: ['vault-social.3ef5f6b6.js','repbook.1809c2f0.css','tests/tag-challenge-layout.cjs','tests/tag-profile-bubbles.cjs','tests/tag-people-bubbles.cjs','index.html','.github/workflows/tag-challenge-web.yml']
 permissions:
   contents: read
