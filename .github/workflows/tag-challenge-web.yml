@@ -1,8 +1,8 @@
 name: Tag Challenge web regression
 on:
   push:
-    branches: [web/tag-challenge-1.0.10]
-    paths: ['vault-social.3ef5f6b6.js','repbook.1809c2f0.css','tests/tag-challenge-layout.cjs','.github/workflows/tag-challenge-web.yml']
+    branches: [web/tag-challenge-1.0.10, web/tag-profile-bubbles]
+    paths: ['vault-social.3ef5f6b6.js','repbook.1809c2f0.css','tests/tag-challenge-layout.cjs','tests/tag-profile-bubbles.cjs','index.html','.github/workflows/tag-challenge-web.yml']
 permissions:
   contents: read
 jobs:
@@ -19,3 +19,4 @@ jobs:
           npm install --no-save --package-lock=false playwright@1.58.2
           npx playwright install --with-deps chromium
           node tests/tag-challenge-layout.cjs
+          node tests/tag-profile-bubbles.cjs

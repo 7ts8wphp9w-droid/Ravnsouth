@@ -309,6 +309,23 @@ function tagResult(match){
  }
  return match.response_id?'Both reels posted.':'Waiting for a response.';
 }
+function tagProfileBubble(id){
+ const key=id==='me'||id===community.identity()?'me':id;
+ const name=esc(tagMember(id)),href=key==='me'?'#/profile':'#/repbook/member/'+encodeURIComponent(key);
+ return `<a class="rep-tag-profile" href="${esc(href)}" aria-label="View profile: ${name}" title="${name}" data-initial="${esc(tagMember(id).slice(0,1))}">${portrait(key)}</a>`;
+}
+function tagPortraitFallback(el){
+ const bubble=el.closest('.rep-tag-profile');
+ if(!bubble)return false;
+ if(el.isConnected){
+  const fallback=document.createElement('span');
+  fallback.className=el.className;
+  fallback.setAttribute('aria-hidden','true');
+  fallback.textContent=bubble.dataset.initial||'?';
+  el.replaceWith(fallback);
+ }
+ return true;
+}
 function tagCard(match){
  const posts=[match.challenge_id,match.response_id].map(id=>data.posts.find(x=>x.id===id));
  const dates=[match.creator_expires_at,match.response_expires_at];
@@ -318,9 +335,12 @@ function tagCard(match){
   const reel=posts[i],count=scores[i]??(reel?likeCounts.get(reel.id)||0:null);
   const detail=dates[i]?(Date.parse(dates[i])>Date.now()?'Voting ends ':'Voting ended ')+tagDate(dates[i]):'Response due '+tagDate(match.reply_deadline);
   const link=reel?` <button type="button" class="btn-soft" data-vs="view-reel" data-id="${esc(reel.id)}">Watch reel</button>`:'';
-  return `<li><strong>${esc(tagMember(id))}</strong> · ${esc(detail)}${count===null?'':' · '+repTotal(count)}${link}</li>`;
+  return `<li>${tagProfileBubble(id)}<div class="rep-tag-entry-detail">${esc(detail)}${count===null?'':' · '+repTotal(count)}${link}</div></li>`;
  }).join('');
- return `<p><strong>${esc(tagResult(match))}</strong></p><ul>${entries}</ul><p class="mini">${tagRules}</p>${canRespond?`<button class="btn" data-vs="respond" data-id="${esc(match.challenge_id)}">Post your response</button>`:''}`;
+ const result=match.outcome==='win'&&match.winner_id
+   ?`<p class="rep-tag-winner">${tagProfileBubble(match.winner_id)}<strong>Won a gold trophy and 25 points.</strong></p>`
+   :`<p><strong>${esc(tagResult(match))}</strong></p>`;
+  return `${result}<ul class="rep-tag-entries">${entries}</ul><p class="mini">${tagRules}</p>${canRespond?`<button class="btn" data-vs="respond" data-id="${esc(match.challenge_id)}">Post your response</button>`:''}`;
 }
 window.ravnTagMatches=()=>{
  const recent=[...tagMatches.values()].filter(match=>!match.resolved_at||Date.parse(match.resolved_at)>Date.now()-7*DAY)
@@ -1410,7 +1430,7 @@ render=function(){
  if(shared)document.title='ravnsouth · Shared '+shared.type;
  hydrate();
 };
-function openDialog(html,label){document.querySelector('#vs-dialog')?.remove();const d=document.createElement('dialog');d.id='vs-dialog';d.className='vs-dialog';d.setAttribute('aria-label',label);d.innerHTML=`<button class="vs-close" type="button" aria-label="Close" data-vs="close">×</button>${html}`;document.body.append(d);d.addEventListener('close',()=>{if(!document.querySelector('#vs-dialog')||document.querySelector('#vs-dialog')===d){pending=null}d.remove()});d.addEventListener('click',event=>{if(event.target.closest('a[href^="#/repbook/member/"]'))d.close()});d.showModal();return d}
+function openDialog(html,label){document.querySelector('#vs-dialog')?.remove();const d=document.createElement('dialog');d.id='vs-dialog';d.className='vs-dialog';d.setAttribute('aria-label',label);d.innerHTML=`<button class="vs-close" type="button" aria-label="Close" data-vs="close">×</button>${html}`;document.body.append(d);d.addEventListener('close',()=>{if(!document.querySelector('#vs-dialog')||document.querySelector('#vs-dialog')===d){pending=null}d.remove()});d.addEventListener('click',event=>{if(event.target.closest('a[href^="#/repbook/member/"],.rep-tag-profile[href="#/profile"]'))d.close()});d.showModal();return d}
 const postColours=['Default','Plum','Slate','Midnight'];
 function readFeeling(activity=''){
  const value=activity||'';
@@ -1634,6 +1654,7 @@ async function loadTile(el){
    return;
   }
   if(!el.hasAttribute('data-story-preview')){
+   if(el.closest('.rep-tag-profile'))el.onerror=()=>tagPortraitFallback(el);
    if(el.getAttribute('src')!==src)el.src=src;
    return;
   }
@@ -1648,6 +1669,7 @@ async function loadTile(el){
   if(status)status.hidden=true;
  }catch(error){
   if(status)status.textContent=error.message==='Upload unavailable on this device'?error.message:'Tap to open video';
+  else if(tagPortraitFallback(el))return;
   else if(el.isConnected&&el.closest('.rep-people-photo')){
    const fallback=document.createElement('span');
    fallback.className=el.className;
@@ -1896,7 +1918,7 @@ document.addEventListener('click',async e=>{
    hydrate();
   }else if(action==='tag-match'){
    const match=tagMatches.get(id);
-   if(match)openDialog('<h2>Tag Challenge</h2>'+tagCard(match),'Tag Challenge');
+   if(match)openDialog('<h2>Tag Challenge</h2>'+tagCard(match),'Tag Challenge').querySelectorAll('[data-media]').forEach(loadTile);
   }else if(action==='tag-existing'){
    const options=people.map(person=>`<option value="${esc(person.id)}">${esc(person.name)}</option>`).join('');
    const dialog=openDialog(`<h2>Tag Challenge</h2><p class="mini">${tagRules}</p><form><label>Choose a member<select name="opponent" required><option value="">Select a member</option>${options}</select></label><button class="btn" type="submit">Send challenge</button><p role="status"></p></form>`,'Tag Challenge');
