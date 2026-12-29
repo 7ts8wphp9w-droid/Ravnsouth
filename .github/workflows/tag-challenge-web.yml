@@ -17,7 +17,7 @@ jobs:
       - run: |
           node --check vault-social.3ef5f6b6.js
           npm install --no-save --package-lock=false playwright@1.58.2
-          npx playwright install --with-deps chromium
+          npx playwright install chromium
           node tests/tag-challenge-layout.cjs
           node tests/tag-profile-bubbles.cjs
           node tests/tag-people-bubbles.cjs
