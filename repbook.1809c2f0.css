@@ -861,3 +861,9 @@ html[data-ravn-tag-glass="soft"] #vs-dialog.rep-tag-viewer .rep-tag-fist {
 .rep-tag-profile{position:relative;display:grid;place-items:center;flex:0 0 48px;width:48px;height:48px;padding:3px;box-sizing:border-box;border-radius:50%;border:1px solid #c1a2d6c7;background:linear-gradient(150deg,#51435d,#35283f);box-shadow:inset 0 1px 2px #e0c4f24d,0 2px 6px #0006;color:inherit;text-decoration:none}
 .rep-tag-profile>.vs-avatar{display:grid;place-items:center;width:100%;height:100%;min-width:0;min-height:0;box-sizing:border-box;object-fit:cover;border:0;border-radius:50%;background:linear-gradient(150deg,#51435d,#35283f);font-size:18px}
 .rep-tag-profile:focus-visible{outline:2px solid #dfb9f2;outline-offset:3px}
+
+/* Tag People: choose a member by tapping their photo or the existing selection control. */
+#rep-tag-screen .vs-tag-picker label[data-member-option]{justify-content:space-between;min-height:56px;padding:4px 0}
+#rep-tag-screen .vs-tag-picker label[data-member-option]>input{flex:0 0 auto}
+#rep-tag-screen .vs-tag-picker .rep-tag-picker-profile{margin-left:auto}
+#rep-tag-screen .vs-tag-picker label[data-member-option]:focus-within .rep-tag-picker-profile{outline:2px solid #dfb9f2;outline-offset:3px}
