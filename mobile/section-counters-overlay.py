@@ -35,7 +35,7 @@ replace(f,'class="vs-story rep-own-story rep-media-stage"','class="vs-story rep-
 replace(f,"${cover}${editor.overlay(item.effects)}<strong>${esc(label)}</strong>","${cover}${editor.overlay(item.effects)}<strong>${esc(label)}</strong>${window.ravnBell.badge(activitySection,item.id)}")
 replace(f,' if(!mediaAvailable(item))return;\n const caption=',' if(!mediaAvailable(item))return;\n void window.ravnBell.markTarget(item.id);\n const caption=')
 replace(f,'<article class="card"><h3>Tag Challenge</h3>${tagCard(match)}</article>','<article class="card"><h3 class="ravn-match-title">Tag Challenge${window.ravnBell.badge(\'tag\',match.challenge_id)}</h3>${tagCard(match)}</article>')
-replace(f,"   if(match)openDialog('<h2>Tag Challenge</h2>'+tagCard(match),'Tag Challenge');","   if(match){void window.ravnBell.markTarget(match.challenge_id,'tag');openDialog('<h2>Tag Challenge</h2>'+tagCard(match),'Tag Challenge');}")
+replace(f,"   if(match)openDialog('<h2>Tag Challenge</h2>'+tagCard(match),'Tag Challenge').querySelectorAll('[data-media]').forEach(loadTile);","   if(match){void window.ravnBell.markTarget(match.challenge_id,'tag');openDialog('<h2>Tag Challenge</h2>'+tagCard(match),'Tag Challenge').querySelectorAll('[data-media]').forEach(loadTile);}")
 replace(f,"    composer('reel',null,'tag',id);","    void window.ravnBell.markTarget(id,'tag');composer('reel',null,'tag',id);")
 # Existing two Arena upload circles, same order/click behavior/labels.
 replace('arena-overview.js','<span class="arena-circle">${icon}</span>','<span class="arena-circle ravn-count-host">${icon}${window.ravnBell.badge(type===\'tag\'?\'tag\':\'reel_challenge\')}</span>')
