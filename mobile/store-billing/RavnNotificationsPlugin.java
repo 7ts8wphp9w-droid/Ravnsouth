@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import java.util.regex.Pattern;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -18,13 +19,49 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
-/** Local activity alerts only. Never registers background push tokens. */
+/** Local activity alerts with account-bound conversation taps; no background push registration. */
 @CapacitorPlugin(name = "RavnNotifications", permissions = {
     @Permission(alias = "notifications", strings = {Manifest.permission.POST_NOTIFICATIONS})
 })
 public class RavnNotificationsPlugin extends Plugin {
     private static final String CHANNEL = "repbook_activity";
     private static final int ALERT_ID = 1004;
+    private static final String WINGS_TAP = "com.ravnsouth.repbook.WINGS_TAP";
+    private static final Pattern UUID = Pattern.compile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
+    private static boolean validId(String id) {
+        return id != null && UUID.matcher(id).matches();
+    }
+
+    @Override protected void handleOnNewIntent(Intent intent) {
+        if (intent != null && WINGS_TAP.equals(intent.getAction())) {
+            notifyListeners("wingsTap", new JSObject(), true);
+        }
+    }
+
+    /** Read the Activity's initial or latest Intent once. The web layer verifies
+     * the current signed-in member and server-authorised conversation. */
+    @PluginMethod public void consumeWingsTap(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            JSObject result = new JSObject();
+            Intent intent = getActivity().getIntent();
+            if (intent != null && WINGS_TAP.equals(intent.getAction())) {
+                String member = null, chat = null;
+                try {
+                    member = intent.getStringExtra("ravn_member");
+                    chat = intent.getStringExtra("ravn_chat");
+                } catch (RuntimeException ignored) { /* Malformed external intent. */ }
+                intent.removeExtra("ravn_member");
+                intent.removeExtra("ravn_chat");
+                intent.setAction(Intent.ACTION_MAIN);
+                intent.setData(null);
+                if (validId(member) && validId(chat)) {
+                    result.put("member", member);
+                    result.put("chat", chat);
+                }
+            }
+            call.resolve(result);
+        });
+    }
 
     private NotificationManager manager() {
         return getContext().getSystemService(NotificationManager.class);
@@ -100,16 +137,33 @@ public class RavnNotificationsPlugin extends Plugin {
             }
             Intent intent = new Intent(getContext(), MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            String member = call.getString("member");
+            String chat = call.getString("chat");
+            boolean wings = validId(member) && validId(chat);
+            if ((member != null || chat != null) && !wings) {
+                call.reject("Invalid conversation alert.");
+                return;
+            }
+            // Data identity distinguishes PendingIntents for different conversations;
+            // extras alone are not part of Android's PendingIntent identity.
+            if (wings) {
+                intent.setAction(WINGS_TAP)
+                    .setData(Uri.parse("ravnsouth-notification://wings/" + member + "/" + chat))
+                    .putExtra("ravn_member", member)
+                    .putExtra("ravn_chat", chat);
+            }
             PendingIntent tap = PendingIntent.getActivity(getContext(), ALERT_ID, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             Notification.Builder builder = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(getContext(), CHANNEL) : new Notification.Builder(getContext());
-            nm.notify(ALERT_ID, builder
+            Notification notification = builder
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle("Repbook")
-                .setContentText("You have new activity. Open Repbook to see it.")
+                .setContentTitle(wings ? "Wings Messenger" : "Repbook")
+                .setContentText(wings ? "You have a new message." : "You have new activity. Open Repbook to see it.")
                 .setContentIntent(tap).setAutoCancel(true)
-                .setVisibility(Notification.VISIBILITY_PRIVATE).build());
+                .setVisibility(Notification.VISIBILITY_PRIVATE).build();
+            if (wings) nm.notify("wings/" + member + "/" + chat, ALERT_ID, notification);
+            else nm.notify(ALERT_ID, notification);
             call.resolve();
         } catch (SecurityException ex) { call.resolve(); }
         catch (Exception ex) { call.reject("Unable to show device alert."); }

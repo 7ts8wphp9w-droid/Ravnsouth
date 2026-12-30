@@ -2,6 +2,8 @@
 const androidNotifications=window.androidNotifications=(()=>{
  const plugin=()=>window.Capacitor?.Plugins?.RavnNotifications;
  let permission='unknown',requesting=false;
+ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+ let pendingTap=null,tapFlight=false,tapQueued=false;
  function key(){try{return 'repbook-device/'+community.identity()}catch{return null}}
  function enabled(){try{return !!key()&&permission==='granted'&&localStorage.getItem(key())==='on'}catch{return false}}
  const description=()=>!plugin()?'Device notifications are unavailable in this build. In-app alerts remain available.':permission==='denied'?'Notifications are blocked in Android Settings. Allow them there to receive device alerts.':enabled()?'Device activity alerts are on. In-app notifications are always available.':'Device activity alerts are off. In-app notifications remain available.';
@@ -39,13 +41,47 @@ const androidNotifications=window.androidNotifications=(()=>{
    paint(root);void refresh();
  }
  async function alert(){if(enabled())await plugin()?.alert()}
+ async function alertWings(member,chat){
+   if(!uuid.test(member)||!uuid.test(chat)||key()!=='repbook-device/'+member||!enabled())return;
+   try{await plugin()?.alert({member,chat})}catch{/* In-app unread counters still work. */}
+ }
+ // Read taps after the bridge is ready, and retry an initial cold-start tap
+ // only while the matching authenticated member is restored. Never trust a URL.
+ async function drainWingsTap(){
+   if(document.hidden)return;
+   if(tapFlight){tapQueued=true;return}
+   tapFlight=true;
+   try{
+     const next=await plugin()?.consumeWingsTap?.();
+     if(uuid.test(next?.member||'')&&uuid.test(next?.chat||''))pendingTap={...next,until:Date.now()+300000};
+     if(!pendingTap)return;
+     if(typeof s!=='undefined'&&!s.joined)return;
+     if(Date.now()>pendingTap.until){pendingTap=null;return}
+     const member=key()?.slice('repbook-device/'.length);
+     if(!member)return;
+     const session=(await community.client?.auth?.getSession())?.data?.session;
+     if(!session?.user?.id)return;
+     if(member!==pendingTap.member||session.user.id!==pendingTap.member){pendingTap=null;return}
+     const target=pendingTap;
+     if(await window.repbookMessenger?.openNotification?.(target.member,target.chat)) {
+       if(pendingTap===target)pendingTap=null;
+     }
+   }catch{/* Keep pending while auth or the bridge is unavailable. */}
+   finally{tapFlight=false;if(tapQueued){tapQueued=false;void drainWingsTap()}}
+ }
+ function listenForWingsTaps(){
+   try{const subscription=plugin()?.addListener?.('wingsTap',()=>void drainWingsTap());subscription?.catch?.(()=>{})}catch{}
+   void drainWingsTap();
+ }
  document.addEventListener('click',e=>{
    if(e.target.closest('[data-device-toggle]')){e.preventDefault();void toggle()}
    if(e.target.closest('[data-android-notification-settings]')){e.preventDefault();void plugin()?.openSettings().catch(()=>{})}
  });
- window.addEventListener('ravn:route',()=>{if(path()==='/settings')void refresh()});
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh()});
- window.addEventListener('focus',()=>void refresh());
+ window.addEventListener('ravn:route',()=>{if(path()==='/settings')void refresh();void drainWingsTap()});
+ document.addEventListener('DOMContentLoaded',listenForWingsTaps);
+ window.addEventListener('pageshow',()=>void drainWingsTap());
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden){void refresh();void drainWingsTap()}});
+ window.addEventListener('focus',()=>{void refresh();void drainWingsTap()});
  void refresh();
- return {panel,mount,enabled,alert,refresh};
+ return {panel,mount,enabled,alert,alertWings,drainWingsTap,refresh};
 })();

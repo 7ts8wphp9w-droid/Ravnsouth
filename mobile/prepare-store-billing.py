@@ -15,8 +15,9 @@ def replace(path,old,new,count=1):
 subprocess.run([sys.executable,str(base/"android-web-patches.py")],check=True)
 subprocess.run([sys.executable,str(base/"central-bell-overlay.py")],check=True)
 subprocess.run([sys.executable,str(base/"section-counters-overlay.py")],check=True)
+subprocess.run([sys.executable,str(base/"wings-notification-overlay.py")],check=True)
 
-replace('android/app/build.gradle','versionCode 1\n','versionCode 19\n')
+replace('android/app/build.gradle','versionCode 1\n','versionCode 20\n')
 replace('android/app/build.gradle','versionName "1.0"','versionName "1.0.10"')
 replace('android/app/build.gradle','compileSdk = rootProject.ext.compileSdkVersion','compileSdk = rootProject.ext.compileSdkVersion\n    buildToolsVersion "36.0.0"')
 replace('android/app/src/main/AndroidManifest.xml','android:allowBackup="true"','android:allowBackup="false"')
@@ -55,9 +56,9 @@ java=base/'android/app/src/main/java/com/ravnsouth/repbook'
 p=java/'MainActivity.java'
 s=p.read_text()
 assert 'extends BridgeActivity' in s
-s=s.replace('extends BridgeActivity {','extends BridgeActivity {\n    @Override public void onCreate(android.os.Bundle savedInstanceState) {\n        registerPlugin(RavnStoreBillingPlugin.class);\n        registerPlugin(RavnNotificationsPlugin.class);\n        super.onCreate(savedInstanceState);\n    }')
+s=s.replace('extends BridgeActivity {','extends BridgeActivity {\n    @Override public void onCreate(android.os.Bundle savedInstanceState) {\n        registerPlugin(RavnStoreBillingPlugin.class);\n        registerPlugin(RavnNotificationsPlugin.class);\n        super.onCreate(savedInstanceState);\n    }\n    @Override protected void onNewIntent(android.content.Intent intent) {\n        setIntent(intent);\n        super.onNewIntent(intent);\n    }')
 p.write_text(s)
-assert 'versionCode 19' in (base/'android/app/build.gradle').read_text()
+assert 'versionCode 20' in (base/'android/app/build.gradle').read_text()
 
 
 # Local, opt-in device alerts on Android 13+, no Firebase or background push.
