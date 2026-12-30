@@ -38,7 +38,7 @@ window.Capacitor={Plugins:{RavnNotifications:{
  addListener:async(name,cb)=>{if(name==='wingsTap')tapListener=cb;return {remove(){}}},
  alert:async payload=>{calls.alerts.push(payload)}
 }}};
-window.test={A,B,DIRECT,GROUP,MISSING,calls,inbox,signIn(id){account=id;s.joined=true;authListener?.('SIGNED_IN',{user:{id}});window.repbookMessenger.sync();window.dispatchEvent(new Event('ravn:route'))},signOut(){account=null;s.joined=false;authListener?.('SIGNED_OUT',null)},tap(member,chat){tap={member,chat};tapListener?.()},message(chat){inbox.chats.find(x=>x.id===chat).unread++;signal?.()},signal(){signal?.()}};
+window.test={A,B,DIRECT,GROUP,MISSING,calls,inbox,signIn(id){account=id;s.joined=true;authListener?.('SIGNED_IN',{user:{id}});window.repbookMessenger.sync();window.dispatchEvent(new Event('ravn:member-ready'))},signOut(){account=null;s.joined=false;authListener?.('SIGNED_OUT',null)},tap(member,chat){tap={member,chat};tapListener?.()},message(chat){inbox.chats.find(x=>x.id===chat).unread++;signal?.()},signal(){signal?.()}};
 function render(){document.getElementById('app').innerHTML=path()==='/repbook/messenger'?window.repbookMessenger.layout(''):'<p>Home</p>';if(path()==='/repbook/messenger')window.repbookMessenger.mount();window.dispatchEvent(new Event('ravn:route'))}
 window.addEventListener('hashchange',render);
 `;

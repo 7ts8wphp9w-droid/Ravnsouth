@@ -48,7 +48,7 @@ const androidNotifications=window.androidNotifications=(()=>{
  // Read taps after the bridge is ready, and retry an initial cold-start tap
  // only while the matching authenticated member is restored. Never trust a URL.
  async function drainWingsTap(){
-   if(document.hidden)return;
+   if(document.hidden||document.querySelector('#new-password-form'))return;
    if(tapFlight){tapQueued=true;return}
    tapFlight=true;
    try{
@@ -78,6 +78,7 @@ const androidNotifications=window.androidNotifications=(()=>{
    if(e.target.closest('[data-android-notification-settings]')){e.preventDefault();void plugin()?.openSettings().catch(()=>{})}
  });
  window.addEventListener('ravn:route',()=>{if(path()==='/settings')void refresh();void drainWingsTap()});
+ window.addEventListener('ravn:member-ready',()=>void drainWingsTap());
  document.addEventListener('DOMContentLoaded',listenForWingsTaps);
  window.addEventListener('pageshow',()=>void drainWingsTap());
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){void refresh();void drainWingsTap()}});

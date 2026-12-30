@@ -51,6 +51,10 @@ function mount(){if(!root()||!connect())return;void window.ravnBell.markSection(
 replace(m,'const member=path().startsWith(route+\'/\')?',"""if(notificationTarget&&path()===route){void openPendingNotification();return}
 const member=path().startsWith(route+'/')?""")
 replace(m,'{layout,mount,navLink,bellRows,unreadCount,refreshForPull,sync(){','{layout,mount,navLink,bellRows,unreadCount,refreshForPull,openNotification,sync(){')
+# An existing session may restore without a navigation event. Notify the native bridge
+# only after the Android member entrance has loaded and rendered the authenticated account.
+replace('member-entrance.js','if(ticket===generation){pendingUser=null;render();if(account)void (premiumSandbox.enabled()?premiumSandbox:memberBilling).refresh()}',
+'''if(ticket===generation){pendingUser=null;render();if(account){if(!recovering)window.dispatchEvent(new Event('ravn:member-ready'));void (premiumSandbox.enabled()?premiumSandbox:memberBilling).refresh()}}''')
 # Wings messages have their own conversation-specific notification. Keep other activity alerts unchanged.
 f='vault-social.3ef5f6b6.js'
 replace(f,"if(!activityAlerts().some(row=>!previous.has(row.key)&&isUnreadAlert(row,read)))return;","if(!activityAlerts().some(row=>row.category!=='wings'&&!row.key.startsWith('wings-unread/')&&!previous.has(row.key)&&isUnreadAlert(row,read)))return;")
