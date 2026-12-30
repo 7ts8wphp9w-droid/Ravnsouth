@@ -9,7 +9,7 @@ const mock=String.raw`
 const A='11111111-1111-4111-8111-111111111111',B='22222222-2222-4222-8222-222222222222';
 const DIRECT='33333333-3333-4333-8333-333333333333',GROUP='44444444-4444-4444-8444-444444444444',MISSING='55555555-5555-4555-8555-555555555555';
 let account=null; const s={joined:false};
-let tap=null,tapListener=null,signal=null;
+let tap=null,tapListener=null,signal=null,authListener=null;
 const calls={history:[],direct:0,alerts:[],reads:[]};
 let inbox={chats:[
  {id:DIRECT,group:false,title:'Direct conversation',members:[{id:A,name:'A'},{id:B,name:'B'}],unread:0},
@@ -19,7 +19,7 @@ const esc=String;
 const path=()=>location.hash.slice(1)||'/home';
 const toast=()=>{};
 const community={identity(){if(!account)throw Error('Not signed in');return account},
- client:{auth:{getSession:async()=>({data:{session:account?{user:{id:account}}:null}})},
+ client:{auth:{getSession:async()=>({data:{session:account?{user:{id:account}}:null}}),onAuthStateChange(cb){authListener=cb;return {data:{subscription:{unsubscribe(){}}}}}},
  rpc:async(name,{op,args})=>{
   if(name!=='repbook_messenger')throw Error('Unexpected RPC');
   if(op==='list')return {data:structuredClone(inbox)};
@@ -38,7 +38,7 @@ window.Capacitor={Plugins:{RavnNotifications:{
  addListener:async(name,cb)=>{if(name==='wingsTap')tapListener=cb;return {remove(){}}},
  alert:async payload=>{calls.alerts.push(payload)}
 }}};
-window.test={A,B,DIRECT,GROUP,MISSING,calls,inbox,signIn(id){account=id;s.joined=true;window.repbookMessenger.sync();window.dispatchEvent(new Event('ravn:route'))},signOut(){account=null;s.joined=false},tap(member,chat){tap={member,chat};tapListener?.()},message(chat){inbox.chats.find(x=>x.id===chat).unread++;signal?.()},signal(){signal?.()}};
+window.test={A,B,DIRECT,GROUP,MISSING,calls,inbox,signIn(id){account=id;s.joined=true;authListener?.('SIGNED_IN',{user:{id}});window.repbookMessenger.sync();window.dispatchEvent(new Event('ravn:route'))},signOut(){account=null;s.joined=false;authListener?.('SIGNED_OUT',null)},tap(member,chat){tap={member,chat};tapListener?.()},message(chat){inbox.chats.find(x=>x.id===chat).unread++;signal?.()},signal(){signal?.()}};
 function render(){document.getElementById('app').innerHTML=path()==='/repbook/messenger'?window.repbookMessenger.layout(''):'<p>Home</p>';if(path()==='/repbook/messenger')window.repbookMessenger.mount();window.dispatchEvent(new Event('ravn:route'))}
 window.addEventListener('hashchange',render);
 `;
@@ -52,6 +52,8 @@ window.addEventListener('hashchange',render);
   await page.addScriptTag({content:mock});
   await page.addScriptTag({content:source('android-notifications.js')});
   await page.addScriptTag({content:source('repbook-messenger.js')});
+  assert.deepEqual(errors,[],'Staged scripts must initialize successfully');
+  assert.equal(await page.evaluate(()=>typeof window.repbookMessenger?.sync),'function');
   await page.evaluate(()=>{render();document.dispatchEvent(new Event('DOMContentLoaded'))});
   // Cold start: signed-out tap is held until the same member is authenticated.
   await page.evaluate(()=>test.tap(test.A,test.DIRECT));
