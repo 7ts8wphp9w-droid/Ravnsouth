@@ -43,16 +43,22 @@ jobs:
           adb wait-for-device
           adb shell input keyevent 224
           adb shell wm dismiss-keyguard
+          adb shell wm size 720x1280
+          adb shell wm density 320
           adb install /tmp/build19.apk
           adb shell dumpsys package "$PKG" | grep -E 'versionCode=|versionName=' | tee smoke-results/version.txt
           grep -q 'versionCode=19' smoke-results/version.txt
           grep -q 'versionName=1.0.10' smoke-results/version.txt
           adb logcat -c
           adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
-          sleep 15
+          sleep 12
+          adb shell pidof "$PKG" | tee smoke-results/pid.txt
+          adb shell dumpsys activity activities > smoke-results/activities.txt
+          adb logcat -d -s AndroidRuntime:E > smoke-results/crashes.txt
+          adb exec-out screencap -p > smoke-results/initial-launch.png
           # Capture UI once loaded; dismiss only a system notification permission prompt if present.
           adb shell uiautomator dump /sdcard/window.xml
-          adb pull /sdcard/window.xml smoke-results/ui.xml
+          adb exec-out cat /sdcard/window.xml > smoke-results/ui.xml
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
           import re, subprocess
@@ -67,7 +73,7 @@ jobs:
           adb shell pidof "$PKG"
           adb shell dumpsys activity activities > smoke-results/activities.txt
           adb shell uiautomator dump /sdcard/window.xml
-          adb pull /sdcard/window.xml smoke-results/ui.xml
+          adb exec-out cat /sdcard/window.xml > smoke-results/ui.xml
           adb exec-out screencap -p > smoke-results/launch.png
           adb logcat -d -s AndroidRuntime:E > smoke-results/crashes.txt
           python3 - <<'PY'
@@ -90,9 +96,9 @@ jobs:
           api-level: 35
           target: google_apis
           arch: x86_64
-          profile: pixel_6
+          profile: pixel_2
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 2048 -cores 2
           script: bash /tmp/smoke.sh
       - name: Preserve test evidence
         if: always()
