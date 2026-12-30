@@ -1,0 +1,103 @@
+name: Ravnsouth build 19 Android emulator smoke test
+on:
+  push:
+    branches: [android/build19-emulator-smoke]
+    paths: ['.github/workflows/android-build19-emulator-smoke.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Download exact internal-test AAB
+        uses: actions/download-artifact@v4
+        with:
+          run-id: 52750060486
+          github-token: ${{ github.token }}
+          name: Ravnsouth-Android-1.0.10-build19-signed-INTERNAL-TEST-only
+          path: candidate
+      - name: Verify bundle and create locally signed emulator APK
+        shell: bash
+        run: |
+          set -euxo pipefail
+          AAB=candidate/Ravnsouth-1.0.10-build19-INTERNAL-TEST.aab
+          echo "19dea33130ebfe841ab45dc9ab9f626f46caf3bf726e23fdbda1a73a561d27ba  $AAB" | sha256sum -c -
+          curl --fail --location --retry 3 https://github.com/google/bundletool/releases/download/1.18.2/bundletool-all-1.18.2.jar -o /tmp/bundletool.jar
+          keytool -genkeypair -keystore /tmp/emulator.jks -storepass android -keypass android -alias androiddebugkey -dname "CN=Android Test,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 365
+          java -jar /tmp/bundletool.jar validate --bundle="$AAB"
+          java -jar /tmp/bundletool.jar build-apks --bundle="$AAB" --output=/tmp/build19.apks --mode=universal --ks=/tmp/emulator.jks --ks-key-alias=androiddebugkey --ks-pass=pass:android --key-pass=pass:android
+          unzip -p /tmp/build19.apks universal.apk > /tmp/build19.apk
+          mkdir -p smoke-results
+      - name: Enable Android emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare smoke-test script
+        run: |
+          cat > /tmp/smoke.sh <<'SCRIPT'
+          set -euo pipefail
+          PKG=com.ravnsouth.repbook
+          adb wait-for-device
+          adb shell input keyevent 224
+          adb shell wm dismiss-keyguard
+          adb install /tmp/build19.apk
+          adb shell dumpsys package "$PKG" | grep -E 'versionCode=|versionName=' | tee smoke-results/version.txt
+          grep -q 'versionCode=19' smoke-results/version.txt
+          grep -q 'versionName=1.0.10' smoke-results/version.txt
+          adb logcat -c
+          adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
+          sleep 15
+          # Capture UI once loaded; dismiss only a system notification permission prompt if present.
+          adb shell uiautomator dump /sdcard/window.xml
+          adb pull /sdcard/window.xml smoke-results/ui.xml
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          import re, subprocess
+          root=ET.parse('smoke-results/ui.xml').getroot()
+          for n in root.iter('node'):
+              if n.get('package','')=='com.google.android.permissioncontroller' and n.get('resource-id','').endswith('permission_deny_button'):
+                  x1,y1,x2,y2=map(int,re.findall(r'\d+',n.get('bounds','')))
+                  subprocess.run(['adb','shell','input','tap',str((x1+x2)//2),str((y1+y2)//2)],check=True)
+                  break
+          PY
+          sleep 15
+          adb shell pidof "$PKG"
+          adb shell dumpsys activity activities > smoke-results/activities.txt
+          adb shell uiautomator dump /sdcard/window.xml
+          adb pull /sdcard/window.xml smoke-results/ui.xml
+          adb exec-out screencap -p > smoke-results/launch.png
+          adb logcat -d -s AndroidRuntime:E > smoke-results/crashes.txt
+          python3 - <<'PY'
+          import re, xml.etree.ElementTree as ET
+          pkg='com.ravnsouth.repbook'
+          root=ET.parse('smoke-results/ui.xml').getroot()
+          nodes=[n for n in root.iter('node') if n.get('package')==pkg]
+          labels=' '.join((n.get('text','')+' '+n.get('content-desc','')) for n in nodes)
+          print('Visible app UI labels:',labels)
+          assert nodes, 'App does not own a visible UI window'
+          assert re.search(r'ravnsouth|repbook|log\s*in|sign\s*in|sign\s*up|enter\s*site',labels,re.I), 'Expected gateway/login content not accessible'
+          crash=open('smoke-results/crashes.txt').read()
+          assert not re.search(r'Process:\s*com\.ravnsouth\.repbook(?:,|\s)',crash), 'App runtime crash found'
+          print('PASS: exact build 19 installed; correct version; app launch and visible gateway; no runtime crash.')
+          PY
+          SCRIPT
+      - name: Install and launch on Android 35
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash /tmp/smoke.sh
+      - name: Preserve test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build19-android35-smoke-evidence
+          path: smoke-results/
+          retention-days: 7
