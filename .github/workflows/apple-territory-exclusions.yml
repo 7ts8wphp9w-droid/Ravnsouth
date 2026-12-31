@@ -1,0 +1,95 @@
+name: Ravnsouth exclude China and Russia from Apple storefronts
+on:
+  push:
+    branches: [audit/apple-territories-20261231]
+    paths: ['.github/workflows/apple-territory-exclusions.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Disable only China and Russia using the authorized Apple API
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+        run: |
+          node <<'JS'
+          const {sign, createPrivateKey} = require('node:crypto');
+          const assert = require('node:assert/strict');
+          const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+          (async () => {
+            try {
+              if (!process.env.ASC_KEY_ID || !process.env.ASC_ISSUER_ID || !process.env.ASC_KEY) throw Error('Required Apple configuration is missing');
+              const now=Math.floor(Date.now()/1000);
+              const data=b64({alg:'ES256',kid:process.env.ASC_KEY_ID,typ:'JWT'})+'.'+b64({iss:process.env.ASC_ISSUER_ID,iat:now,exp:now+600,aud:'appstoreconnect-v1'});
+              const token=data+'.'+sign('sha256',Buffer.from(data),{key:createPrivateKey(process.env.ASC_KEY),dsaEncoding:'ieee-p1363'}).toString('base64url');
+              const base='https://api.appstoreconnect.apple.com';
+              async function request(path, method='GET', body) {
+                const url=new URL(path,base);
+                if(url.origin!==base) throw Error('Unexpected API origin');
+                const response=await fetch(url,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(30000)});
+                if(!response.ok) throw Error('Apple '+method+' '+url.pathname+' HTTP '+response.status);
+                return response.json();
+              }
+              const get=path=>request(path);
+              const app=(await get('/v1/apps/6849974393')).data;
+              assert.equal(app.id,'6849974393');
+              assert.equal(app.attributes.bundleId,'com.ravnsouth.repbook');
+              const av=(await get('/v1/apps/6849974393/appAvailabilityV2')).data;
+              assert.equal(av.type,'appAvailabilities');
+              async function readRows() {
+              const rows=[];
+              let next='/v2/appAvailabilities/'+encodeURIComponent(av.id)+'/territoryAvailabilities?include=territory&limit=200';
+              while(next) {
+                const page=await get(next);
+                rows.push(...page.data);
+                next=page.links?.next;
+              }
+              return rows;
+              }
+              const rows=await readRows();
+              assert.ok(rows.length>0,'No territory records returned');
+              const states=rows.map(row => ({id:row.id,code:row.relationships?.territory?.data?.id,available:row.attributes.available,statuses:row.attributes.contentStatuses,preOrderEnabled:row.attributes.preOrderEnabled}));
+              assert.ok(states.every(r=>/^[A-Z]{3}$/.test(r.code)&&typeof r.available==='boolean'),'Missing territory identifiers or availability state');
+              assert.equal(new Set(states.map(r=>r.code)).size,states.length);
+              const exclusions=new Set(['CHN','RUS']);
+              assert.equal(states.filter(r=>exclusions.has(r.code)).length,2,'Expected both excluded territories');
+              assert.ok(states.filter(r=>!exclusions.has(r.code)).every(r=>r.available),'Unexpected non-target disabled territory; stop without writes');
+              assert.ok(states.filter(r=>exclusions.has(r.code)).every(r=>r.preOrderEnabled===false),'Unexpected preorder; stop without writes');
+              console.log('Preflight passed: only China and Russia may change.');
+              const failures=[];
+              for(const row of states.filter(r=>exclusions.has(r.code) && r.available)) {
+                try {
+                  const result=await request('/v1/territoryAvailabilities/'+encodeURIComponent(row.id),'PATCH',{data:{type:'territoryAvailabilities',id:row.id,attributes:{available:false}}});
+                  assert.equal(result.data.id,row.id);
+                  assert.equal(result.data.attributes.available,false);
+                  console.log('Apple confirmed disabled:',row.code);
+                } catch(e) {
+                  failures.push(row.code+': '+e.message);
+                  console.log('Could not disable:',row.code,e.message);
+                }
+              }
+              const after=(await readRows()).map(r=>({code:r.relationships?.territory?.data?.id,available:r.attributes.available,statuses:r.attributes.contentStatuses,preOrderEnabled:r.attributes.preOrderEnabled}));
+              assert.equal(after.length,states.length);
+              assert.equal(new Set(after.map(r=>r.code)).size,after.length);
+              assert.ok(after.every(r=>states.some(s=>s.code===r.code)));
+              const changedOther=after.filter(r=>!exclusions.has(r.code)&&r.available!==states.find(s=>s.code===r.code)?.available);
+              console.log('Final enabled storefront settings:',after.filter(r=>r.available).length,'of',after.length);
+              console.log('Final China/Russia:',JSON.stringify(after.filter(r=>exclusions.has(r.code))));
+              console.log('Other disabled:',JSON.stringify(after.filter(r=>!exclusions.has(r.code)&&!r.available)));
+              console.log('Non-target storefront changes:',JSON.stringify(changedOther));
+              console.log('Selected but not currently AVAILABLE:',JSON.stringify(after.filter(r=>r.available&&!r.statuses?.includes('AVAILABLE'))));
+              assert.equal(changedOther.length,0,'Unexpected non-target change detected');
+              assert.equal(after.filter(r=>exclusions.has(r.code)&&r.available===false).length,2,'Exclusions not both verified');
+              assert.equal(failures.length,0,'Some requests failed');
+              console.log('VERIFIED: both exclusions saved; all other territory selections unchanged.');
+              console.log('No version, review, preorder or pricing changes requested.');
+            } catch(e) {
+              console.error('Audit failed:', e.message);
+              process.exitCode=1;
+            }
+          })();
+          JS
