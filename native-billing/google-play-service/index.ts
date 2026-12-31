@@ -5,6 +5,8 @@ import { createPublisher,reconcile } from './publisher.ts';
 import { hash,products,purchaseToken,uuid,packageName } from './verification.ts';
 import { keyFromSecret,encryptToken,decryptToken } from './token-crypto.ts';
 import { validCatalogue } from './catalogue.ts';
+import { entryCheckout } from './entry-checkout.ts';
+import { repbookProduct } from './repbook-access.ts';
 type Environment='production'|'sandbox';
 const env=(name:string)=>Deno.env.get(name)?.trim()||'';
 const base=env('SUPABASE_URL'),service=env('SUPABASE_SERVICE_ROLE_KEY'),anon=env('SUPABASE_ANON_KEY');
@@ -13,6 +15,10 @@ const audience=env('GOOGLE_PLAY_RTDN_AUDIENCE'),pushAccount=env('GOOGLE_PLAY_RTD
 const configured=!!(email&&key.includes('-----BEGIN PRIVATE KEY-----')&&cipherSecret&&audience&&pushAccount);
 const testMembers=new Set(env('GOOGLE_PLAY_TEST_MEMBER_IDS').split(',').filter(x=>uuid.test(x.trim())).map(x=>x.trim().toLowerCase()));
 const enabled=(e:Environment)=>configured&&(e==='production'?env('GOOGLE_PLAY_BILLING_ENABLED')==='true'&&env('RAVN_NATIVE_MEMBER_ACCESS_READY')==='true':env('GOOGLE_PLAY_SANDBOX_ENABLED')==='true'&&testMembers.size>0);
+// Entry rollout is independent of subscriptions. Both flags default off.
+const entryEnabled=(e:Environment)=>configured&&(e==='sandbox'
+ ? env('GOOGLE_PLAY_ENTRY_SANDBOX_ENABLED')==='true'&&testMembers.size>0
+ : env('GOOGLE_PLAY_ENTRY_PRODUCTION_ENABLED')==='true'&&env('RAVN_NATIVE_MEMBER_ACCESS_READY')==='true'&&env('RAVN_REPBOOK_ACCESS_CROSS_PLATFORM_READY')==='true');
 const origins=new Set(['https://ravnsouth.com','https://www.ravnsouth.com','https://localhost','capacitor://localhost']);
 const jwks=createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'),{timeoutDuration:7000});
 let client:ReturnType<typeof createPublisher>|undefined;
@@ -21,13 +27,13 @@ async function rpc(name:string,body:object){
   if(!r.ok)throw Error('Membership storage unavailable');
   return r.json();
 }
-async function memberFrom(req:Request){
+async function memberIdentityFrom(req:Request){
   const bearer=req.headers.get('authorization');
-  if(!bearer?.startsWith('Bearer '))return '';
+  if(!bearer?.startsWith('Bearer '))return null;
   const r=await fetch(base+'/auth/v1/user',{headers:{apikey:anon,Authorization:bearer},signal:AbortSignal.timeout(6000)});
-  if(!r.ok)return '';
+  if(!r.ok)return null;
   const data=await r.json();
-  return data.email_confirmed_at&&typeof data.id==='string'&&uuid.test(data.id)?data.id:'';
+  return data.email_confirmed_at&&typeof data.id==='string'&&uuid.test(data.id)&&Number.isFinite(Date.parse(data.created_at))?{id:data.id,created:new Date(data.created_at).toISOString()}:null;
 }
 async function verifypush(req:Request){
   const auth=req.headers.get('authorization');
@@ -52,6 +58,11 @@ async function sync(member:string,token:string,e:Environment){
   });
   if(receipt&&await rpc('ravn_google_order_voided',{p_environment:e,p_original:receipt.p_original,p_transaction:receipt.p_transaction}))return {...result,active:false};
   return result;
+}
+async function entryService(e:Environment){
+  if(!entryEnabled(e))throw Error('Entry checkout disabled');
+  client??=createPublisher(email,key);
+  return entryCheckout(rpc,client,await keyFromSecret(cipherSecret));
 }
 async function current(member:string,e:Environment){
   if(!enabled(e))return {ready:false,managed:false,tier:'',ends:0};
@@ -92,6 +103,30 @@ Deno.serve(async req=>{
       const notice=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0))));
       if(notice.packageName!==packageName)return reply({},400);
       if(notice.testNotification)return reply({received:true});
+      // One-time product notifications are separate from subscription events.
+      const one=notice.oneTimeProductNotification;
+      const entryVoid=notice.voidedPurchaseNotification?.productType===2?notice.voidedPurchaseNotification:null;
+      if(one||entryVoid){
+        if(one && one.sku!==repbookProduct)return reply({received:true});
+        const token=one?.purchaseToken||entryVoid?.purchaseToken;
+        if(!purchaseToken(token))return reply({},400);
+        const reference=await hash(token);
+        client??=createPublisher(email,key);
+        const actual=await client.getRepbook(token);
+        const e:Environment=Object.hasOwn(actual,'testPurchaseContext')?'sandbox':'production';
+        if(entryVoid){
+          if(typeof entryVoid.orderId!=='string'||!/^GPA[.][0-9A-Za-z.-]{4,100}$/.test(entryVoid.orderId)||entryVoid.refundType!==1)return reply({},400);
+          if(!entryEnabled(e))return reply({},503);
+          // A verified full refund revokes access even if the Publisher read lags.
+          if(await rpc('ravn_google_entry_void',{p_environment:e,p_reference:reference,p_order:entryVoid.orderId})!==true)throw Error('Refund storage unavailable');
+          return reply({received:true});
+        }
+        if(!entryEnabled(e))return reply({},503);
+        const owner=await rpc('ravn_google_entry_owner',{p_environment:e,p_reference:reference});
+        if(owner)await (await entryService(e)).verify(owner,e,token);
+        // Unknown tokens cannot create entitlement without authenticated purchaser.
+        return reply({received:true});
+      }
       const token=notice.subscriptionNotification?.purchaseToken||notice.voidedPurchaseNotification?.purchaseToken;
       if(!purchaseToken(token))return reply({received:true});
       const reference=await hash(token);
@@ -113,8 +148,20 @@ Deno.serve(async req=>{
       }
       return reply({received:true});
     }
-    const member=await memberFrom(req);
-    if(!member)return reply({},401);
+    const identity=await memberIdentityFrom(req);
+    if(!identity)return reply({},401);
+    const member=identity.id;
+    if(['entry-status','entry-reserve','entry-verify'].includes(body.action)){
+      // Sandbox test status is chosen by the server for explicitly allowlisted testers.
+      const e:Environment=entryEnabled('sandbox')&&testMembers.has(member.toLowerCase())?'sandbox':'production';
+      if(!entryEnabled(e))return reply({ready:false,environment:e});
+      const entry=await entryService(e);
+      if(body.action==='entry-status')return reply({...await entry.status(member,e,identity.created),ready:true,environment:e});
+      if(body.environment!==e)return reply({ready:false,issue:'environment_mismatch'},403);
+      if(body.action==='entry-reserve')return reply(await entry.reserve(member,e,identity.created));
+      if(!purchaseToken(body.purchaseToken))return reply({},400);
+      return reply(await entry.verify(member,e,body.purchaseToken));
+    }
     const e:Environment=body.environment==='sandbox'?'sandbox':'production';
     if(e==='sandbox'&&!testMembers.has(member.toLowerCase()))return reply({ready:false,issue:'not_test_member'},403);
     if(body.action==='preflight'){

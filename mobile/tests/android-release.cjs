@@ -1,4 +1,4 @@
-/* Regression on the staged 1.0.11 UI. Every backend and Google Play call is mocked. */
+/* Regression on the staged 1.0.12 UI. Every backend and Google Play call is mocked. */
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http');
 const {chromium}=require('playwright');
@@ -6,11 +6,11 @@ const root=path.resolve(__dirname,'../www');
 const mock=String.raw`
 (()=>{
 let account=null; const listeners=[];
-const user={id:'12345678-1234-4123-8123-123456789abc',user_metadata:{age_16_plus_declared:true,display_name:'Regression Member'}};
+const user={id:'12345678-1234-4123-8123-123456789abc',email_confirmed_at:'2026-12-31',user_metadata:{age_16_plus_declared:true,display_name:'Regression Member'}};
 const profile={id:user.id,display_name:'Regression Member',discoverable:true};
 const sectionActivity=[{id:'11111111-1111-4111-8111-111111111111',actor:'22222222-2222-4222-8222-222222222222',category:'follow',section:'people',event_key:'qa/follow',target_id:null,created_at:new Date().toISOString(),read_at:null}];
-window.testCalls={purchase:[],restore:0,profileWrites:0,auth:0,settings:0,permission:0,prepare:0,statusReads:0,snapshotReads:0,hiddenClaims:0,loginClaims:0,signOut:0};
-window.testFlags={ready:true,permission:'prompt',nativeManaged:false,payment:'cancelled',callback:true};
+window.testCalls={purchase:[],restore:0,profileWrites:0,auth:0,settings:0,permission:0,prepare:0,statusReads:0,snapshotReads:0,hiddenClaims:0,loginClaims:0,signOut:0,entryBuy:0,entryRestore:0};
+window.testFlags={ready:true,permission:'prompt',nativeManaged:false,payment:'cancelled',callback:true,entryRequired:false,entryAccess:true,entryPending:false};
 const ok=data=>({data,error:null});
 const session=()=>account?{user:account,access_token:'fake-test-session-token'}:null;
 const emit=(event)=>listeners.forEach(f=>f(event,session()));
@@ -35,7 +35,7 @@ window.supabase={createClient(){return {
   if(name==='repbook_messenger')return ok({chats:[],invites:[]});
   return ok([]);
  },
- functions:{invoke:async (name,opts)=>{if(name!=='member-billing'||opts.body.action!=='status')throw Error('Unexpected backend call');testCalls.statusReads++;if(testFlags.pullError)return {data:null,error:{message:'Mock connection failure'}};return ok(held)}},
+ functions:{invoke:async (name,opts)=>{if(name==='repbook-access'&&opts.body.action==='status')return ok({access:testFlags.entryAccess,required:testFlags.entryRequired,pending:testFlags.entryPending,paid:testFlags.entryAccess&&testFlags.entryRequired,grandfathered:false});if(name!=='member-billing'||opts.body.action!=='status')throw Error('Unexpected backend call');testCalls.statusReads++;if(testFlags.pullError)return {data:null,error:{message:'Mock connection failure'}};return ok(held)}},
  auth:{
   onAuthStateChange(cb){listeners.push(cb);setTimeout(()=>cb('INITIAL_SESSION',session()),0);return {data:{subscription:{unsubscribe(){}}}}},
   getSession:async()=>ok({session:session()}),
@@ -51,6 +51,9 @@ window.Capacitor={Plugins:{
   status:async(v)=>{if(v.environment!=='sandbox')throw Error('Wrong Play environment');return {ready:testFlags.ready,managed:testFlags.nativeManaged}},
   purchase:async(v)=>{if(v.environment!=='sandbox')throw Error('Wrong Play environment');testCalls.purchase.push(v.productId);if(!testFlags.ready)throw Error('blocked');return {status:testFlags.payment,environment:'sandbox'}},
   restore:async(v)=>{if(v.environment!=='sandbox')throw Error('Wrong Play environment');testCalls.restore++;testFlags.nativeManaged=true;return {verifiedCount:1}},
+  entryStatus:async()=>({ready:testFlags.entryRequired,environment:'production',required:testFlags.entryRequired,access:testFlags.entryAccess,pending:testFlags.entryPending}),
+  entryPurchase:async()=>{testCalls.entryBuy++;testFlags.entryPending=true;return {status:'pending'}},
+  entryRestore:async()=>{testCalls.entryRestore++;testFlags.entryAccess=true;testFlags.entryPending=false;return {verified:true}},
   manage:async()=>{}
  },
  RavnNotifications:{
@@ -266,8 +269,30 @@ const server=http.createServer((req,res)=>{
   assert.equal(await page.evaluate(()=>testCalls.prepare),1);
   assert.equal(await page.evaluate(()=>testCalls.profileWrites),0);
   console.log('PASS: Android pull-to-refresh gesture, one read-only reload, no auth replay, awards, purchases, restore or writes; scroll, horizontal swipe, small pull, drafts, coach chat and connection failure protected.');
+  // Fresh non-grandfathered account: pending checkout never enters Repbook.
+  const fresh=await browser.newPage({viewport:{width:390,height:844},isMobile:true});
+  fresh.on('pageerror',e=>errors.push(e.message));
+  await fresh.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+  await fresh.goto(origin+'/#/login');
+  await fresh.locator('#gateway-form').waitFor();
+  await fresh.evaluate(()=>{testFlags.entryRequired=true;testFlags.entryAccess=false;});
+  await fresh.locator('input[name=email]').fill('mock@example.test');
+  await fresh.locator('input[name=password]').fill('Test-only-1234');
+  await fresh.locator('#gateway-form button.gate-primary').click();
+  await fresh.locator('[data-entry="purchase"]').waitFor();
+  assert.equal(await fresh.evaluate(()=>testCalls.prepare),0);
+  await fresh.locator('[data-entry="purchase"]').click();
+  await fresh.waitForFunction(()=>testCalls.entryBuy===1&&document.querySelector('[data-entry="purchase"]')?.disabled===true);
+  assert.equal(await fresh.evaluate(()=>testCalls.prepare),0,'no community access while pending');
+  await fresh.locator('[data-entry="restore"]').click();
+  await fresh.waitForFunction(()=>s.joined===true&&!document.body.classList.contains('gateway-active'));
+  assert.equal(await fresh.evaluate(()=>testCalls.entryBuy),1);
+  assert.equal(await fresh.evaluate(()=>testCalls.entryRestore),1);
+  assert.equal(await fresh.evaluate(()=>testCalls.prepare),1);
+  await fresh.close();
+  console.log('PASS: new account must verify permanent entry before Repbook; pending blocks duplicate checkout; restore grants access via shared status.');
   assert.equal(errors.length,0,errors.join('; '));
-  console.log('PASS: mocked existing-member login + duplicate event, data preservation, Journal route, both coach back links, all five Google Play product mappings, Premium display, pending/restore/unavailable purchases, permission denial/toggle/settings, safe-area and responsive widths, Android 1.0.11.');
+  console.log('PASS: mocked existing-member login + duplicate event, data preservation, Journal route, both coach back links, all five Google Play product mappings, Premium display, pending/restore/unavailable purchases, permission denial/toggle/settings, safe-area and responsive widths, Android 1.0.12.');
  }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);server.close();process.exit(1)});
 

@@ -24,6 +24,8 @@ import java.security.MessageDigest;
 public class RavnStoreBillingPlugin extends Plugin {
     private static final String ENDPOINT="https://boalacuzelujpifbbptm.supabase.co/functions/v1/google-member-billing";
     private static final List<String> IDS = Arrays.asList("com.ravnsouth.jack.monthly", "com.ravnsouth.jill.monthly", "com.ravnsouth.both.monthly", "com.ravnsouth.programmes.monthly", "com.ravnsouth.premium.monthly");
+    private static final String ENTRY_ID="com.ravnsouth.repbook.access";
+    private static final String ENTRY_OPTION="permanent-access";
     private BillingClient billing;
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private Pending pendingPurchase;
@@ -43,6 +45,7 @@ public class RavnStoreBillingPlugin extends Plugin {
                 if(result.getResponseCode()!=BillingClient.BillingResponseCode.OK||purchases==null){pending.call.reject("Play purchase not confirmed");return;}
                 Purchase purchased=null;
                 for(Purchase p:purchases)if(p.getProducts().contains(pending.product)){
+                    if(p.getPurchaseState()==Purchase.PurchaseState.PENDING&&ENTRY_ID.equals(pending.product)){purchased=p;break;}
                     if(p.getPurchaseState()==Purchase.PurchaseState.PENDING){JSObject response=new JSObject();response.put("status","pending");pending.call.resolve(response);return;}
                     if(p.getPurchaseState()==Purchase.PurchaseState.PURCHASED)purchased=p;
                 }
@@ -50,7 +53,7 @@ public class RavnStoreBillingPlugin extends Plugin {
                 final Purchase evidence=purchased;
                 io.execute(()->{
                     try{
-                        JSObject verified=verify(evidence,pending.access,pending.environment);
+                        JSObject verified=ENTRY_ID.equals(pending.product)?verifyEntry(evidence,pending.access,pending.environment):verify(evidence,pending.access,pending.environment);
                         if(!verified.optBoolean("verified",false))throw new Exception();
                         JSObject response=new JSObject();response.put("status",verified.optBoolean("active",false)?"verified":"pending");response.put("environment",pending.environment);pending.call.resolve(response);
                     }catch(Exception e){pending.call.reject("Purchase not confirmed. Restore purchases before retrying.");}
@@ -177,6 +180,80 @@ public class RavnStoreBillingPlugin extends Plugin {
                     try{JSObject v=verify(p,access,e);if(v.optBoolean("verified",false)&&v.optBoolean("active",false))count++;}catch(Exception ignored){}
                 }
                 JSObject data=new JSObject();data.put("verifiedCount",count);call.resolve(data);
+            });
+        }));
+    }
+    // Entry is a permanent INAPP product, never a monthly subscription.
+    private QueryProductDetailsParams entryQuery(){
+        QueryProductDetailsParams.Product product=QueryProductDetailsParams.Product.newBuilder().setProductId(ENTRY_ID).setProductType(BillingClient.ProductType.INAPP).build();
+        return QueryProductDetailsParams.newBuilder().setProductList(Collections.singletonList(product)).build();
+    }
+    private ProductDetails.OneTimePurchaseOfferDetails permanentOffer(ProductDetails product){
+        if(!ENTRY_ID.equals(product.getProductId())||!BillingClient.ProductType.INAPP.equals(product.getProductType()))return null;
+        List<ProductDetails.OneTimePurchaseOfferDetails> offers=product.getOneTimePurchaseOfferDetailsList();
+        if(offers==null)return null;
+        ProductDetails.OneTimePurchaseOfferDetails selected=null;
+        for(ProductDetails.OneTimePurchaseOfferDetails offer:offers){
+            if(!ENTRY_OPTION.equals(offer.getPurchaseOptionId())||offer.getOfferId()!=null||!"GBP".equals(offer.getPriceCurrencyCode())||offer.getPriceAmountMicros()!=4990000L||offer.getOfferToken()==null||offer.getOfferToken().isEmpty())continue;
+            if(selected!=null)return null;
+            selected=offer;
+        }
+        return selected;
+    }
+    private JSObject verifyEntry(Purchase p,String access,String environment)throws Exception{
+        if(p.getProducts().size()!=1||!ENTRY_ID.equals(p.getProducts().get(0)))throw new Exception();
+        JSObject body=command("entry-verify",environment);
+        body.put("purchaseToken",p.getPurchaseToken());
+        return request(access,body);
+    }
+    @PluginMethod public void entryStatus(PluginCall call){
+        String access=call.getString("accessToken");
+        if(access==null||access.length()<40||access.length()>16384){call.reject("Sign in");return;}
+        io.execute(()->{try{call.resolve(request(access,command("entry-status","")));}catch(Exception ex){call.reject("Entry checkout unavailable");}});
+    }
+    @PluginMethod public void entryPurchase(PluginCall call){
+        final String member=call.getString("accountId"),access=call.getString("accessToken"),e=call.getString("environment");
+        if(!validAuth(member,access,e)){call.reject("Sign in");return;}
+        connected(call,()->billing.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build(),(ownedResult,owned)->{
+            if(ownedResult.getResponseCode()!=BillingClient.BillingResponseCode.OK){call.reject("Unable to check existing purchases");return;}
+            for(Purchase p:owned)if(p.getProducts().contains(ENTRY_ID)){call.reject("Existing entry purchase found. Restore access before paying again.");return;}
+            billing.queryProductDetailsAsync(entryQuery(),(result,response)->{
+                if(result.getResponseCode()!=BillingClient.BillingResponseCode.OK||response.getProductDetailsList().size()!=1){call.reject("Repbook access unavailable");return;}
+                ProductDetails product=response.getProductDetailsList().get(0);
+                ProductDetails.OneTimePurchaseOfferDetails offer=permanentOffer(product);
+                if(offer==null){call.reject("The verified £4.99 permanent purchase is unavailable");return;}
+                io.execute(()->{
+                    try{
+                        JSObject preflight=request(access,command("entry-reserve",e));
+                        String attempt=preflight.getString("attempt"),profile=preflight.getString("obfuscatedProfileId");
+                        if(!preflight.optBoolean("ready",false)||!member.equalsIgnoreCase(preflight.getString("member"))||!e.equals(preflight.getString("environment"))||!obfuscatedAccount(member).equals(preflight.getString("obfuscatedAccountId"))||attempt==null||!profile.equals(obfuscatedAccount(attempt)))throw new Exception();
+                        BillingFlowParams.ProductDetailsParams item=BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(product).setOfferToken(offer.getOfferToken()).build();
+                        BillingFlowParams params=BillingFlowParams.newBuilder().setProductDetailsParamsList(Collections.singletonList(item)).setObfuscatedAccountId(preflight.getString("obfuscatedAccountId")).setObfuscatedProfileId(profile).build();
+                        getActivity().runOnUiThread(()->{
+                            if(pendingPurchase!=null){call.reject("Checkout already pending");return;}
+                            pendingPurchase=new Pending(call,access,e,ENTRY_ID);
+                            BillingResult launched=billing.launchBillingFlow(getActivity(),params);
+                            if(launched.getResponseCode()!=BillingClient.BillingResponseCode.OK){pendingPurchase=null;call.reject("Checkout needs reconciliation before retrying");}
+                        });
+                    }catch(Exception ex){call.reject("Access already granted, pending, or verification unavailable. Do not pay again.");}
+                });
+            });
+        }));
+    }
+    @PluginMethod public void entryRestore(PluginCall call){
+        String member=call.getString("accountId"),access=call.getString("accessToken"),e=call.getString("environment");
+        if(!validAuth(member,access,e)){call.reject("Sign in");return;}
+        connected(call,()->billing.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build(),(result,purchases)->{
+            if(result.getResponseCode()!=BillingClient.BillingResponseCode.OK){call.reject("Unable to recover Repbook access");return;}
+            io.execute(()->{
+                try{
+                    boolean confirmed=false;
+                    for(Purchase p:purchases)if(p.getProducts().contains(ENTRY_ID)){
+                        JSObject verified=verifyEntry(p,access,e);
+                        confirmed|=verified.optBoolean("active",false)&&verified.optBoolean("verified",false);
+                    }
+                    JSObject status=new JSObject();status.put("verified",confirmed);call.resolve(status);
+                }catch(Exception ex){call.reject("Purchase not confirmed for this account. Do not buy again.");}
             });
         }));
     }

@@ -39,7 +39,8 @@ export async function verifyRepbookPurchase(receipt:ProductReceipt,expected:Expe
   const paid=state==='PURCHASED'&&offer.refundableQuantity===1&&offer.consumptionState==='CONSUMPTION_STATE_YET_TO_BE_CONSUMED';
   const acknowledged=receipt.acknowledgementState==='ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED',needsAcknowledgement=paid&&receipt.acknowledgementState==='ACKNOWLEDGEMENT_STATE_PENDING';
   if(paid&&!acknowledged&&!needsAcknowledgement)throw Error('Invalid acknowledgement state');
-  return {paid,needsAcknowledgement,order:receipt.orderId??'',records:{p_provider:'google',p_environment:environment,p_reference:await hash(token),p_member:member,p_active:paid&&acknowledged,p_observed:new Date(observed).toISOString()}};
+  const terminal=state==='CANCELLED'||(state==='PURCHASED'&&!paid);
+  return {paid,needsAcknowledgement,terminal,order:receipt.orderId??'',records:{p_provider:'google',p_environment:environment,p_reference:await hash(token),p_member:member,p_active:paid&&acknowledged,p_observed:new Date(observed).toISOString()}};
 }
 type Verified=Awaited<ReturnType<typeof verifyRepbookPurchase>>;
 export interface RepbookPublisher{getRepbook(token:string):Promise<ProductReceipt>;acknowledgeRepbook(token:string):Promise<void>}
