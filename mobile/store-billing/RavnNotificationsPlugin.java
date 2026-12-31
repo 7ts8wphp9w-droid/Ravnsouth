@@ -27,6 +27,7 @@ public class RavnNotificationsPlugin extends Plugin {
     private static final String CHANNEL = "repbook_activity";
     private static final int ALERT_ID = 1004;
     private static final String WINGS_TAP = "com.ravnsouth.repbook.WINGS_TAP";
+    private static final String ACTIVITY_TAP = "com.ravnsouth.repbook.ACTIVITY_TAP";
     private static final Pattern UUID = Pattern.compile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
     private static boolean validId(String id) {
         return id != null && UUID.matcher(id).matches();
@@ -35,6 +36,8 @@ public class RavnNotificationsPlugin extends Plugin {
     @Override protected void handleOnNewIntent(Intent intent) {
         if (intent != null && WINGS_TAP.equals(intent.getAction())) {
             notifyListeners("wingsTap", new JSObject(), true);
+        } else if (intent != null && ACTIVITY_TAP.equals(intent.getAction())) {
+            notifyListeners("activityTap", new JSObject(), true);
         }
     }
 
@@ -57,6 +60,30 @@ public class RavnNotificationsPlugin extends Plugin {
                 if (validId(member) && validId(chat)) {
                     result.put("member", member);
                     result.put("chat", chat);
+                }
+            }
+            call.resolve(result);
+        });
+    }
+
+    /** Consume only an opaque account + event identity; all destinations are authorised in JS. */
+    @PluginMethod public void consumeActivityTap(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            JSObject result = new JSObject();
+            Intent intent = getActivity().getIntent();
+            if (intent != null && ACTIVITY_TAP.equals(intent.getAction())) {
+                String member = null, activity = null;
+                try {
+                    member = intent.getStringExtra("ravn_member");
+                    activity = intent.getStringExtra("ravn_activity");
+                } catch (RuntimeException ignored) { /* Invalid intent. */ }
+                intent.removeExtra("ravn_member");
+                intent.removeExtra("ravn_activity");
+                intent.setAction(Intent.ACTION_MAIN);
+                intent.setData(null);
+                if (validId(member) && validId(activity)) {
+                    result.put("member", member);
+                    result.put("activity", activity);
                 }
             }
             call.resolve(result);
@@ -139,9 +166,11 @@ public class RavnNotificationsPlugin extends Plugin {
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             String member = call.getString("member");
             String chat = call.getString("chat");
-            boolean wings = validId(member) && validId(chat);
-            if ((member != null || chat != null) && !wings) {
-                call.reject("Invalid conversation alert.");
+            String activity = call.getString("activity");
+            boolean wings = validId(member) && validId(chat) && activity == null;
+            boolean targeted = validId(member) && validId(activity) && chat == null;
+            if ((member != null || chat != null || activity != null) && !wings && !targeted) {
+                call.reject("Invalid activity alert.");
                 return;
             }
             // Data identity distinguishes PendingIntents for different conversations;
@@ -151,6 +180,11 @@ public class RavnNotificationsPlugin extends Plugin {
                     .setData(Uri.parse("ravnsouth-notification://wings/" + member + "/" + chat))
                     .putExtra("ravn_member", member)
                     .putExtra("ravn_chat", chat);
+            } else if (targeted) {
+                intent.setAction(ACTIVITY_TAP)
+                    .setData(Uri.parse("ravnsouth-notification://activity/" + member + "/" + activity))
+                    .putExtra("ravn_member", member)
+                    .putExtra("ravn_activity", activity);
             }
             PendingIntent tap = PendingIntent.getActivity(getContext(), ALERT_ID, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -163,6 +197,7 @@ public class RavnNotificationsPlugin extends Plugin {
                 .setContentIntent(tap).setAutoCancel(true)
                 .setVisibility(Notification.VISIBILITY_PRIVATE).build();
             if (wings) nm.notify("wings/" + member + "/" + chat, ALERT_ID, notification);
+            else if (targeted) nm.notify("activity/" + member + "/" + activity, ALERT_ID, notification);
             else nm.notify(ALERT_ID, notification);
             call.resolve();
         } catch (SecurityException ex) { call.resolve(); }
