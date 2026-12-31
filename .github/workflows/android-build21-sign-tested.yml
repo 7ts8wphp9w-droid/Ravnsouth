@@ -1,0 +1,112 @@
+name: Ravnsouth Android build 21 — sign verified internal test candidate
+on:
+  push:
+    branches: [android/combined-hotfixes-1.0.11]
+    paths: ['.github/workflows/android-build21-sign-tested.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  sign-tested:
+    if: github.repository == '7ts8wphp9w-droid/Ravnsouth'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Wait for the exact combined candidate to pass CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 120); do
+            result="$(gh api repos/7ts8wphp9w-droid/Ravnsouth/actions/runs/52981826318)"
+            test "$(jq -r .head_sha <<< "$result")" = bec7b146272751b33b305ffa4ad922a4d5813e3a
+            if test "$(jq -r .status <<< "$result")" = completed; then
+              test "$(jq -r .conclusion <<< "$result")" = success
+              echo "Exact combined candidate passed CI."
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "Timed out waiting for successful CI" >&2
+          exit 1
+      - name: Download only the validated Android-only candidate
+        uses: actions/download-artifact@v4
+        with:
+          name: Ravnsouth-Android-1.0.11-build21-UNSIGNED-PREVIEW
+          run-id: '52981826318'
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Validate exact package and unsigned bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$(find candidate -type f -name app-debug.apk)"
+          aab="$(find candidate -type f -name app-release.aab)"
+          test -f "$apk" && test -f "$aab"
+          aapt="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)"
+          test -x "$aapt"
+          "$aapt" dump badging "$apk" > manifest.txt
+          grep -E "^package: name='com.ravnsouth.repbook'.*versionCode='21'.*versionName='1.0.11'" manifest.txt
+          grep -F "targetSdkVersion:'36'" manifest.txt
+          unzip -tq "$aab"
+          unzip -Z1 "$aab" | grep -F 'base/manifest/AndroidManifest.xml'
+          if unzip -Z1 "$aab" | grep -E '^META-INF/[^/]+[.](RSA|DSA|EC)$'; then echo 'Unexpected signed input'; exit 1; fi
+      - name: Check existing upload signing configuration
+        id: credentials
+        shell: bash
+        env:
+          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          ANDROID_UPLOAD_CERT_SHA256: ${{ secrets.ANDROID_UPLOAD_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          signing=['ANDROID_UPLOAD_KEYSTORE_BASE64','ANDROID_UPLOAD_KEYSTORE_PASSWORD','ANDROID_UPLOAD_KEY_ALIAS','ANDROID_UPLOAD_KEY_PASSWORD','ANDROID_UPLOAD_CERT_SHA256']
+          s=all(bool(os.environ.get(k)) for k in signing)
+          print('Upload signing complete: '+('yes' if s else 'no'))
+          with open(os.environ['GITHUB_OUTPUT'],'a') as out:
+              out.write('signable='+str(s).lower()+'\n')
+          PY
+      - name: Sign only if the existing owner-provided upload key and expected certificate match
+        if: steps.credentials.outputs.signable == 'true'
+        shell: bash
+        env:
+          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          ANDROID_UPLOAD_CERT_SHA256: ${{ secrets.ANDROID_UPLOAD_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ks="$RUNNER_TEMP/ravnsouth-upload-keystore"
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$ANDROID_UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$ks"
+          expected="$(printf '%s' "$ANDROID_UPLOAD_CERT_SHA256" | tr -d ' :\r\n' | tr '[:lower:]' '[:upper:]')"
+          [[ "$expected" =~ ^[0-9A-F]{64}$ ]]
+          actual="$(keytool -list -v -keystore "$ks" -alias "$ANDROID_UPLOAD_KEY_ALIAS" -storepass:env ANDROID_UPLOAD_KEYSTORE_PASSWORD | sed -n 's/.*SHA256: //p' | tr -d ':\r\n ')"
+          test "$actual" = "$expected"
+          aab="$(find candidate -type f -name app-release.aab)"
+          test -f "$aab"
+          mkdir -p signed
+          jarsigner -keystore "$ks" -storepass:env ANDROID_UPLOAD_KEYSTORE_PASSWORD -keypass:env ANDROID_UPLOAD_KEY_PASSWORD -signedjar signed/Ravnsouth-1.0.11-build21-INTERNAL-TEST.aab "$aab" "$ANDROID_UPLOAD_KEY_ALIAS"
+          jarsigner -verify signed/Ravnsouth-1.0.11-build21-INTERNAL-TEST.aab | grep 'jar verified'
+          actual="$(keytool -printcert -jarfile signed/Ravnsouth-1.0.11-build21-INTERNAL-TEST.aab | sed -n 's/.*SHA256: //p' | tr -d ':\r\n ')"
+          test "$actual" = "$expected"
+          echo 'Signed with the verified upload certificate. Internal test only.'
+      - name: Preserve signed test candidate if available
+        if: steps.credentials.outputs.signable == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ravnsouth-Android-1.0.11-build21-signed-INTERNAL-TEST-only
+          path: signed/*.aab
+          if-no-files-found: error
+
+
