@@ -35,7 +35,7 @@ async function billing(){
 }
 async function auth(){
  for(const callback of [true,false]){
-  let route='/login',handlers={},authEvent,prepareCount=0,saves=[],markup='',mockForm,storage='{"goals":["retain me"]}';
+  let route='/login',handlers={},authEvent,prepareCount=0,saves=[],readyEvents=[],markup='',mockForm,storage='{"goals":["retain me"]}';
   const user={id:'test-member',user_metadata:{age_16_plus_declared:true}},ses={user};
   const button={disabled:false};const status={textContent:''};
   mockForm={id:'gateway-form',reportValidity:()=>true,querySelector:q=>q.includes('status')?status:button,elements:{email:{value:'mock@example.test'},password:{value:'Test1234'}}};
@@ -43,11 +43,11 @@ async function auth(){
   const ctx=vm.createContext({location:{get hash(){return '#'+route},origin:'https://localhost'},document:{getElementById:()=>app,body:{classList:{remove(){},add(){}}},querySelector:()=>null,addEventListener:(k,h)=>handlers[k]=h},
     path:()=>route,render(){},pageBack:()=>'',onJournal:()=>false,navto(p){route=p},esc:String,defaults:{goals:[],logs:[]},s:{},save(){},recoveryRedirect:false,
     localStorage:{getItem:()=>storage,setItem:(k,v)=>saves.push([k,JSON.parse(v)])},community:{clear(){},prepare:async()=>{prepareCount++;await flush()},recordReferralOpen:async()=>{},client:{auth:{onAuthStateChange(f){authEvent=f;f('INITIAL_SESSION',null)},signInWithPassword:async()=>{if(callback){authEvent('SIGNED_IN',ses);authEvent('TOKEN_REFRESHED',ses)}return {data:{session:ses}}}}}},
-    window:{loadCommunity:async()=>{}},syncJournalProgress:async()=>{},memberBilling:{reset(){},refresh(){}},premiumSandbox:{reset(){},enabled:()=>false},setTimeout,clearTimeout,structuredClone,console});
+    Event:class{constructor(type){this.type=type}},window:{loadCommunity:async()=>{},dispatchEvent(event){readyEvents.push(event.type);return true}},syncJournalProgress:async()=>{},memberBilling:{reset(){},refresh(){}},premiumSandbox:{reset(){},enabled:()=>false},setTimeout,clearTimeout,structuredClone,console});
   vm.runInContext(code('member-entrance.js'),ctx);
   await new Promise(r=>setTimeout(r,5));await handlers.submit({target:mockForm,preventDefault(){}});
   await new Promise(r=>setTimeout(r,15));
-  assert.equal(prepareCount,1);assert.equal(route,'/repbook');assert.deepEqual(saves[0][1].goals,['retain me']);assert.equal(saves[0][0],'ravn-member-test-member');
+  assert.equal(prepareCount,1);assert.deepEqual(readyEvents,['ravn:member-ready']);assert.equal(route,'/repbook');assert.deepEqual(saves[0][1].goals,['retain me']);assert.equal(saves[0][0],'ravn-member-test-member');
  }
  assert.equal((code('member-entrance.js').match(/https:\/\/ravnsouth\.com\//g)||[]).length,3);
  assert.match(code('live-community.js'),/ravn_owner_overview'\)\)\.catch\(\(\)=>null\)/);
