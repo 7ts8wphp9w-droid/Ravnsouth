@@ -1,0 +1,65 @@
+name: Ravnsouth read-only Apple territory audit
+on:
+  push:
+    branches: [audit/apple-territories-20261231]
+    paths: ['.github/workflows/apple-territory-audit.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check existing authorized Apple API connection and storefront availability
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+        run: |
+          node <<'JS'
+          const {sign, createPrivateKey} = require('node:crypto');
+          const assert = require('node:assert/strict');
+          const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+          (async () => {
+            try {
+              if (!process.env.ASC_KEY_ID || !process.env.ASC_ISSUER_ID || !process.env.ASC_KEY) throw Error('Required Apple configuration is missing');
+              const now=Math.floor(Date.now()/1000);
+              const data=b64({alg:'ES256',kid:process.env.ASC_KEY_ID,typ:'JWT'})+'.'+b64({iss:process.env.ASC_ISSUER_ID,iat:now,exp:now+600,aud:'appstoreconnect-v1'});
+              const token=data+'.'+sign('sha256',Buffer.from(data),{key:createPrivateKey(process.env.ASC_KEY),dsaEncoding:'ieee-p1363'}).toString('base64url');
+              const base='https://api.appstoreconnect.apple.com';
+              async function get(path) {
+                const url=new URL(path,base);
+                if(url.origin!==base) throw Error('Unexpected API origin');
+                const response=await fetch(url,{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(30000)});
+                if(!response.ok) throw Error('Apple GET '+url.pathname+' HTTP '+response.status);
+                return response.json();
+              }
+              const app=(await get('/v1/apps/6849974393')).data;
+              assert.equal(app.id,'6849974393');
+              assert.equal(app.attributes.bundleId,'com.ravnsouth.repbook');
+              const av=(await get('/v1/apps/6849974393/appAvailabilityV2')).data;
+              assert.equal(av.type,'appAvailabilities');
+              const rows=[];
+              let next='/v2/appAvailabilities/'+encodeURIComponent(av.id)+'/territoryAvailabilities?include=territory&limit=200';
+              while(next) {
+                const page=await get(next);
+                rows.push(...page.data);
+                next=page.links?.next;
+              }
+              assert.ok(rows.length>0,'No territory records returned');
+              const states=rows.map(row => ({code:row.relationships?.territory?.data?.id,available:row.attributes.available,statuses:row.attributes.contentStatuses,preOrderEnabled:row.attributes.preOrderEnabled}));
+              assert.ok(states.every(r=>/^[A-Z]{3}$/.test(r.code)&&typeof r.available==='boolean'),'Missing territory identifiers or availability state');
+              assert.equal(new Set(states.map(r=>r.code)).size,states.length);
+              console.log('APPLE ACCESS VERIFIED: Ravnsouth');
+              console.log('New territory automatic availability:',JSON.stringify(av.attributes.availableInNewTerritories));
+              console.log('Total territories:',states.length,'Enabled:',states.filter(r=>r.available).length);
+              console.log('Disabled:',JSON.stringify(states.filter(r=>!r.available).map(r=>r.code).sort()));
+              console.log('China and Russia:',JSON.stringify(states.filter(r=>['CHN','RUS'].includes(r.code))));
+              console.log('Territory status:',JSON.stringify(states.sort((a,b)=>a.code.localeCompare(b.code))));
+              console.log('READ ONLY: no app changes');
+            } catch(e) {
+              console.error('Audit failed:', e.message);
+              process.exitCode=1;
+            }
+          })();
+          JS
