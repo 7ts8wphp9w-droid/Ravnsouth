@@ -18,12 +18,13 @@ subprocess.run([sys.executable,str(base/"section-counters-overlay.py")],check=Tr
 subprocess.run([sys.executable,str(base/"wings-notification-overlay.py")],check=True)
 subprocess.run([sys.executable,str(base/"feed-glyph-overlay.py")],check=True)
 subprocess.run([sys.executable,str(base/"activity-notification-overlay.py")],check=True)
+subprocess.run([sys.executable,str(base/"entry-billing-overlay.py")],check=True)
 # Identify this candidate separately from the tested 1.0.10 (20) bundle.
-replace("www/release.js",'window.ravnRelease = "1.0.10";','window.ravnRelease = "1.0.11";')
-replace("www/index.html","release.js?v=1.0.10","release.js?v=1.0.11")
+replace("www/release.js",'window.ravnRelease = "1.0.10";','window.ravnRelease = "1.0.12";')
+replace("www/index.html","release.js?v=1.0.10","release.js?v=1.0.12")
 
-replace('android/app/build.gradle','versionCode 1\n','versionCode 21\n')
-replace('android/app/build.gradle','versionName "1.0"','versionName "1.0.11"')
+replace('android/app/build.gradle','versionCode 1\n','versionCode 22\n')
+replace('android/app/build.gradle','versionName "1.0"','versionName "1.0.12"')
 replace('android/app/build.gradle','compileSdk = rootProject.ext.compileSdkVersion','compileSdk = rootProject.ext.compileSdkVersion\n    buildToolsVersion "36.0.0"')
 replace('android/app/src/main/AndroidManifest.xml','android:allowBackup="true"','android:allowBackup="false"')
 # Preserve the approved previous native launcher artwork rather than invent a new one.
@@ -63,7 +64,7 @@ s=p.read_text()
 assert 'extends BridgeActivity' in s
 s=s.replace('extends BridgeActivity {','extends BridgeActivity {\n    @Override public void onCreate(android.os.Bundle savedInstanceState) {\n        registerPlugin(RavnStoreBillingPlugin.class);\n        registerPlugin(RavnNotificationsPlugin.class);\n        super.onCreate(savedInstanceState);\n    }\n    @Override protected void onNewIntent(android.content.Intent intent) {\n        setIntent(intent);\n        super.onNewIntent(intent);\n    }')
 p.write_text(s)
-assert 'versionCode 21' in (base/'android/app/build.gradle').read_text()
+assert 'versionCode 22' in (base/'android/app/build.gradle').read_text()
 
 
 # Local, opt-in device alerts on Android 13+, no Firebase or background push.

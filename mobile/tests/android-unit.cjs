@@ -36,14 +36,14 @@ async function billing(){
 async function auth(){
  for(const callback of [true,false]){
   let route='/login',handlers={},authEvent,prepareCount=0,saves=[],readyEvents=[],markup='',mockForm,storage='{"goals":["retain me"]}';
-  const user={id:'test-member',user_metadata:{age_16_plus_declared:true}},ses={user};
+  const user={id:'test-member',email_confirmed_at:'2026-12-31',user_metadata:{age_16_plus_declared:true}},ses={user};
   const button={disabled:false};const status={textContent:''};
   mockForm={id:'gateway-form',reportValidity:()=>true,querySelector:q=>q.includes('status')?status:button,elements:{email:{value:'mock@example.test'},password:{value:'Test1234'}}};
   const app={set innerHTML(v){markup=v}};
   const ctx=vm.createContext({location:{get hash(){return '#'+route},origin:'https://localhost'},document:{getElementById:()=>app,body:{classList:{remove(){},add(){}}},querySelector:()=>null,addEventListener:(k,h)=>handlers[k]=h},
     path:()=>route,render(){},pageBack:()=>'',onJournal:()=>false,navto(p){route=p},esc:String,defaults:{goals:[],logs:[]},s:{},save(){},recoveryRedirect:false,
     localStorage:{getItem:()=>storage,setItem:(k,v)=>saves.push([k,JSON.parse(v)])},community:{clear(){},prepare:async()=>{prepareCount++;await flush()},recordReferralOpen:async()=>{},client:{auth:{onAuthStateChange(f){authEvent=f;f('INITIAL_SESSION',null)},signInWithPassword:async()=>{if(callback){authEvent('SIGNED_IN',ses);authEvent('TOKEN_REFRESHED',ses)}return {data:{session:ses}}}}}},
-    Event:class{constructor(type){this.type=type}},window:{loadCommunity:async()=>{},dispatchEvent(event){readyEvents.push(event.type);return true}},syncJournalProgress:async()=>{},memberBilling:{reset(){},refresh(){}},premiumSandbox:{reset(){},enabled:()=>false},setTimeout,clearTimeout,structuredClone,console});
+    Event:class{constructor(type){this.type=type}},window:{ravnEntry:{status:async()=>({access:true,required:false})},loadCommunity:async()=>{},dispatchEvent(event){readyEvents.push(event.type);return true}},syncJournalProgress:async()=>{},memberBilling:{reset(){},refresh(){}},premiumSandbox:{reset(){},enabled:()=>false},setTimeout,clearTimeout,structuredClone,console});
   vm.runInContext(code('member-entrance.js'),ctx);
   await new Promise(r=>setTimeout(r,5));await handlers.submit({target:mockForm,preventDefault(){}});
   await new Promise(r=>setTimeout(r,15));
@@ -94,11 +94,11 @@ async function pullRefresh(){
 }
 
 (async()=>{await billing();await auth();await notify();await pullRefresh();
- assert.match(code('release.js'),/1\.0\.11/);
+ assert.match(code('release.js'),/1\.0\.12/);
  assert.match(code('app.js'),/class="btn home-journal-cta" href="#\/journal"/);
  assert.match(code('app.js'),/class="android-coach-back" href="#\/ai-coaching"/);
  assert.match(code('index.html'),/viewport-fit=cover/);
  assert.match(code('android-safe-area.css'),/safe-area-inset-top/);
- console.log('PASS: exact 1.0.11 release, Journal CTA, coach back target, safe area declarations. Native/physical device visual checks remain required.');
+ console.log('PASS: exact 1.0.12 release, Journal CTA, coach back target, safe area declarations. Native/physical device visual checks remain required.');
 })().catch(e=>{console.error(e);process.exit(1)});
 
