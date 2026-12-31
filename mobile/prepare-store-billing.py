@@ -16,6 +16,7 @@ subprocess.run([sys.executable,str(base/"android-web-patches.py")],check=True)
 subprocess.run([sys.executable,str(base/"central-bell-overlay.py")],check=True)
 subprocess.run([sys.executable,str(base/"section-counters-overlay.py")],check=True)
 subprocess.run([sys.executable,str(base/"wings-notification-overlay.py")],check=True)
+subprocess.run([sys.executable,str(base/"feed-glyph-overlay.py")],check=True)
 
 replace('android/app/build.gradle','versionCode 1\n','versionCode 20\n')
 replace('android/app/build.gradle','versionName "1.0"','versionName "1.0.10"')
