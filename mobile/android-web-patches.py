@@ -21,7 +21,7 @@ replace('disclaimer.js',"The site currently does not provide live member messagi
 shutil.copyfile(base/'store-billing/member-billing.js',www/'member-billing.js')
 replace('app.js','${monthlyPrice(amount)}</b> / month','${esc(memberBilling.displayPrice(id))}</b> / month')
 replace('app.js','Save £1.99 a month compared with two individual plans.','Choose both coaches in one plan.')
-replace('app.js','Prices are monthly in GBP. You won’t be charged for using the demos.','Store prices are displayed in your local currency when available. Repbook access is a separate one-time purchase, never a monthly subscription. Existing access is retained.')
+replace('app.js','Prices are monthly in GBP. You won’t be charged for using the demos.','Store prices are displayed in your local currency when available. Repbook membership is free. Optional paid coaching and programme subscriptions are billed separately. Existing access is retained.')
 replace('app.js','${sandbox?"":memberBilling.buy(id,title,amount)} ${limit===30?`<a href="#/coach/${id}">Open ${title} →</a>`:\'\'}','${memberBilling.buy(id,title,amount)}')
 # Use an actual visible target instead of a transparent image hotspot.
 replace('app.js','<a href="#/ai-coaching" aria-label="Back to coaches"></a>','<a class="android-coach-back" href="#/ai-coaching" aria-label="Back to coaches"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></a>')
