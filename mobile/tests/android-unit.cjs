@@ -94,11 +94,11 @@ async function pullRefresh(){
 }
 
 (async()=>{await billing();await auth();await notify();await pullRefresh();
- assert.match(code('release.js'),/1\.0\.11/);
+ assert.match(code('release.js'),/1\.0\.12/);
  assert.match(code('app.js'),/class="btn home-journal-cta" href="#\/journal"/);
  assert.match(code('app.js'),/class="android-coach-back" href="#\/ai-coaching"/);
  assert.match(code('index.html'),/viewport-fit=cover/);
  assert.match(code('android-safe-area.css'),/safe-area-inset-top/);
- console.log('PASS: exact 1.0.11 release, Journal CTA, coach back target, safe area declarations. Native/physical device visual checks remain required.');
+ console.log('PASS: exact 1.0.12 release, Journal CTA, coach back target, safe area declarations. Native/physical device visual checks remain required.');
 })().catch(e=>{console.error(e);process.exit(1)});
 
