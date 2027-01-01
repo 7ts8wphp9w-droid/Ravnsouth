@@ -401,7 +401,7 @@ const navBar=()=>{
  const active=sharedMediaRoute()?.home||path();
  return `<nav class="vs-nav rep-dock" aria-label="Repbook">${[['/repbook','Feed','gym'],['/repbook/reels','Reels','filmReel'],['/repbook/challenges','Arena','challenge'],['/repbook/journal','Journal','journal'],['/repbook/members','People','people'],['/profile','Profile','profile']] .map(([url,label,glyph])=>{
   const section={'/repbook':'feed','/repbook/reels':'reels','/repbook/challenges':'arena','/repbook/members':'people','/profile':'profile'}[url];
-  return `<a href="#${url}" ${section?'class="ravn-count-host" data-ravn-open-section="'+section+'"':''} ${active===url||url==='/repbook'&&active==='/repbook/feed'?'aria-current="page"':''}>${icon(glyph)}<span>${label}</span>${section?window.ravnBell.badge(section):''}</a>`;
+  return `<a href="#${url}" ${section?'class="ravn-count-host" data-ravn-open-section="'+section+'"':''} ${active===url||url==='/repbook'&&active==='/repbook/feed'?'aria-current="page"':''}>${icon(glyph)}<span>${label}</span>${section?(window.ravnBell?.badge(section)||''):''}</a>`;
  }).join('')}</nav>`;
 };
 function scheduleExpiry(){
@@ -482,7 +482,7 @@ function previewTile(item,label) {
   ? `<img ${attrs} alt="" data-story-preview="${item.type}" hidden><small data-preview-status>Loading preview…</small>`
   : `<img ${attrs} alt="">`;
  return `<button type="button" class="vs-story rep-own-story rep-media-stage ravn-count-host" data-effect-filter="${editor.clean(item.effects).filter}" data-vs="${item.type==='story'?'story':'view-reel'}" data-kind="${item.type}" data-id="${esc(item.id)}" aria-label="Open ${esc(label)}">
-  ${cover}${editor.overlay(item.effects)}<strong>${esc(label)}</strong>${window.ravnBell.badge(activitySection,item.id)}${item.media?'':`<small>${window.ravnEmoji.render(item.text,esc)}</small>`}</button>`;
+  ${cover}${editor.overlay(item.effects)}<strong>${esc(label)}</strong>${window.ravnBell?.badge(activitySection,item.id)||''}${item.media?'':`<small>${window.ravnEmoji.render(item.text,esc)}</small>`}</button>`;
 }
 function authorGroups(items){
  const groups=new Map();
@@ -534,7 +534,7 @@ function tagChallengeFist(match){
 function openMediaViewer(item, feedItems=null, notification=false){
  const {id,type}=item;
  if(!mediaAvailable(item))return;
- if(!notification)void window.ravnBell.markTarget(item.id);
+ if(!notification)void window.ravnBell?.markTarget(item.id);
  const caption=type==='post'?postBodyText(item):item.text;
  const tagViewer=type==='reel'&&item.arenaMode==='tag';
  const tagMatch=tagViewer?tagMatches.get(item.reply||id):null;
@@ -1938,7 +1938,8 @@ document.addEventListener('click',async e=>{
    hydrate();
   }else if(action==='tag-match'){
    const match=tagMatches.get(id);
-   if(match){void window.ravnBell.markTarget(match.challenge_id,'tag');openDialog('<h2>Tag Challenge</h2>'+tagCard(match),'Tag Challenge').querySelectorAll('[data-media]').forEach(loadTile);}
+   if(match)void window.ravnBell?.markTarget(match.challenge_id,'tag');
+   if(match)openDialog('<h2>Tag Challenge</h2>'+tagCard(match),'Tag Challenge').querySelectorAll('[data-media]').forEach(loadTile);
   }else if(action==='tag-existing'){
    const options=people.map(person=>`<option value="${esc(person.id)}">${esc(person.name)}</option>`).join('');
    const dialog=openDialog(`<h2>Tag Challenge</h2><p class="mini">${tagRules}</p><form><label>Choose a member<select name="opponent" required><option value="">Select a member</option>${options}</select></label><button class="btn" type="submit">Send challenge</button><p role="status"></p></form>`,'Tag Challenge');
@@ -2016,7 +2017,7 @@ let refreshing=false;
 async function updateFeed(){
  if(window.repbookMessenger.isRoute()||refreshing||document.hidden||!s.joined||(!path().startsWith('/repbook')&&path()!=='/profile')||document.querySelector('dialog[open],form :focus'))return;
  refreshing=true;try{
- await window.loadCommunity();void window.ravnBell.refresh();
+ await window.loadCommunity();void window.ravnBell?.refresh();
  if(path()==='/repbook/members'&&document.getElementById('rep-people-results'))refreshPeopleResults();
  else if(!onJournal()&&!document.querySelector('dialog[open],form :focus'))render()}catch{}finally{refreshing=false}
 }
