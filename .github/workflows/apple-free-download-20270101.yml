@@ -1,0 +1,102 @@
+name: Ravnsouth remove Apple download fee
+on:
+  push:
+    branches: [audit/apple-territories-20261231]
+    paths: ['.github/workflows/apple-free-download-20270101.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ravnsouth-apple-free-download
+  cancel-in-progress: false
+jobs:
+  price:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - name: Verify app identity, set permanent free price and check storefront schedule
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+        run: |
+          node <<'JS'
+          const {sign, createPrivateKey}=require('node:crypto');
+          const assert=require('node:assert/strict');
+          const b64=o=>Buffer.from(JSON.stringify(o)).toString('base64url');
+          (async()=>{
+            assert.ok(process.env.ASC_KEY_ID&&process.env.ASC_ISSUER_ID&&process.env.ASC_KEY,'Apple API credentials unavailable');
+            const now=Math.floor(Date.now()/1000);
+            const input=b64({alg:'ES256',kid:process.env.ASC_KEY_ID,typ:'JWT'})+'.'+b64({iss:process.env.ASC_ISSUER_ID,iat:now,exp:now+600,aud:'appstoreconnect-v1'});
+            const token=input+'.'+sign('sha256',Buffer.from(input),{key:createPrivateKey(process.env.ASC_KEY),dsaEncoding:'ieee-p1363'}).toString('base64url');
+            const base='https://api.appstoreconnect.apple.com', appId='6849974393';
+            async function request(path,method='GET',body){
+              const url=new URL(path,base);
+              assert.equal(url.origin,base);
+              if(method!=='GET')assert.equal(url.pathname,'/v1/appPriceSchedules');
+              const response=await fetch(url,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','Accept':'application/json'},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(30000)});
+              const data=await response.json();
+              if(!response.ok){
+                const errors=(data.errors||[]).map(e=>({code:e.code,title:e.title,detail:e.detail,source:e.source?.pointer}));
+                throw Error('Apple '+method+' '+url.pathname+' HTTP '+response.status+' '+JSON.stringify(errors));
+              }
+              return data;
+            }
+            async function pages(path){
+              const all=[], included=new Map();
+              let next=path;
+              for(let page=0;next;page++){
+                if(page>=30)throw Error('Unexpected pagination');
+                const p=await request(next);
+                assert.ok(Array.isArray(p.data));
+                all.push(...p.data);
+                for(const obj of p.included||[])included.set(obj.type+':'+obj.id,obj);
+                next=p.links?.next;
+              }
+              return {data:all,included};
+            }
+            const app=(await request('/v1/apps/'+appId)).data;
+            assert.equal(app.id,appId);
+            assert.equal(app.attributes.bundleId,'com.ravnsouth.repbook');
+            const priceSchedule=async()=> (await request('/v1/apps/'+appId+'/appPriceSchedule?include=baseTerritory')).data;
+            const first=await priceSchedule(), territory=first.relationships?.baseTerritory?.data?.id;
+            assert.equal(first.type,'appPriceSchedules');
+            assert.ok(/^[A-Z]{3}$/.test(territory),'Missing base territory; no mutation');
+            const list=async(schedule,kind)=>pages('/v1/appPriceSchedules/'+encodeURIComponent(schedule.id)+'/'+kind+'?limit=200&include=appPricePoint,territory&fields%5BappPricePoints%5D=customerPrice,proceeds');
+            const today=new Date().toISOString().slice(0,10);
+            const current=row=>(!row.attributes.startDate||row.attributes.startDate<=today)&&(!row.attributes.endDate||row.attributes.endDate>today);
+            const recent=row=>!row.attributes.endDate||row.attributes.endDate>today;
+            const price=(row,set)=>{
+              const id=row.relationships?.appPricePoint?.data?.id;
+              const value=set.included.get('appPricePoints:'+id)?.attributes?.customerPrice;
+              assert.ok(typeof value==='string'&&value.trim()!==''&&Number.isFinite(Number(value)), 'Missing price point in Apple response');
+              return Number(value);
+            };
+            const before=await list(first,'manualPrices');
+            const beforeCurrent=before.data.filter(current);
+            assert.ok(beforeCurrent.length>0,'No existing current manual price');
+            console.log('Existing base:',territory,'manual current:',JSON.stringify(beforeCurrent.map(row=>({territory:row.relationships?.territory?.data?.id,price:price(row,before)}))));
+            console.log('Existing future manual price records:',before.data.filter(row=>row.attributes.startDate>today).length);
+            const pricePoints=await pages('/v1/apps/'+appId+'/appPricePoints?filter%5Bterritory%5D='+territory+'&include=territory&limit=200');
+            const free=pricePoints.data.filter(p=>p.type==='appPricePoints'&&p.relationships?.territory?.data?.id===territory&&typeof p.attributes?.customerPrice==='string'&&p.attributes.customerPrice.trim()!==''&&Number(p.attributes.customerPrice)===0&&Number(p.attributes.proceeds)===0);
+            assert.equal(free.length,1,'Expected one verified free price point');
+            const beforeAuto=await list(first,'automaticPrices');
+            const verifiedZero=(set)=>set.data.filter(recent).every(row=>price(row,set)===0);
+            const alreadyFree=verifiedZero(before)&&verifiedZero(beforeAuto)&&beforeCurrent.some(row=>row.relationships?.territory?.data?.id===territory);
+            if(!alreadyFree){
+              const inlineId='${newprice-0}';
+              const payload={data:{type:'appPriceSchedules',attributes:{},relationships:{app:{data:{type:'apps',id:appId}},baseTerritory:{data:{type:'territories',id:territory}},manualPrices:{data:[{type:'appPrices',id:inlineId}]}}},included:[{type:'appPrices',id:inlineId,attributes:{startDate:null,endDate:null},relationships:{appPricePoint:{data:{type:'appPricePoints',id:free[0].id}}}}]};
+              const updated=await request('/v1/appPriceSchedules','POST',payload);
+              assert.equal(updated.data.type,'appPriceSchedules');
+              console.log('Apple accepted permanent zero-price app schedule.');
+            }else console.log('App price schedule is already free.');
+            const final=await priceSchedule();
+            assert.equal(final.relationships?.baseTerritory?.data?.id,territory);
+            const manual=await list(final,'manualPrices'), automatic=await list(final,'automaticPrices');
+            assert.ok(manual.data.filter(current).some(row=>row.relationships?.territory?.data?.id===territory&&price(row,manual)===0),'Base territory not yet verified free');
+            assert.ok(verifiedZero(manual)&&verifiedZero(automatic),'A current or future paid app price remains');
+            const currentTerritories=new Set([...manual.data.filter(current),...automatic.data.filter(current)].map(row=>row.relationships?.territory?.data?.id));
+            assert.ok(currentTerritories.size>=170&&currentTerritories.has('GBR'),'Not enough storefront prices verified');
+            console.log('VERIFIED: zero download price in',currentTerritories.size,'storefront price records; no future paid price scheduled.');
+            console.log('Only app download pricing accessed for mutation. Subscriptions, review, availability and builds untouched.');
+          })().catch(e=>{console.error('Price operation failed:',e.message);process.exitCode=1});
+          JS
