@@ -221,10 +221,10 @@ window.loadCommunity=async({readOnly=false}={})=>{
   message:'Your '+a.label+' expired. '+(a.historical?'Views were not tracked':a.views+(Number(a.views)===1?' view':' views'))+' · '+repTotal(Number(a.reps))+'.'
  }));
  data.posts=posts.filter(p=>p.type!=='story');data.stories=posts.filter(p=>p.type==='story');
- scheduleExpiry();
  data.likes=live.likes.filter(l=>l.user_id===me).map(l=>l.post_id);
  results=new Map(live.results.map(row=>[row.challenge_id,row]));
  tagMatches=new Map(live.tagMatches.map(row=>[row.challenge_id,row]));
+ scheduleExpiry();
  s.tagWinPoints=25*live.tagMatches.filter(match=>match.winner_id===me).length;
  s.regularAwardPoints=live.own.reduce((total,row)=>total+Number(row.regular_award_points??0),0);
  updateLevelPoints();
@@ -343,10 +343,20 @@ function tagCard(match){
    :`<p><strong>${esc(tagResult(match))}</strong></p>`;
   return `${result}<ul class="rep-tag-entries">${entries}</ul><p class="mini">${tagRules}</p>${canRespond?`<button class="btn" data-vs="respond" data-id="${esc(match.challenge_id)}">Post your response</button>`:''}`;
 }
+// A completed match remains in tagMatches for permanent points, gold and honours.
+function tagChallengeEndsAt(match){
+ const deadlines=[match.creator_expires_at,match.response_id?match.response_expires_at:match.reply_deadline]
+  .map(value=>Date.parse(value)).filter(Number.isFinite);
+ return deadlines.length?Math.max(...deadlines):0;
+}
+function activeTagChallenge(match,now=Date.now()){
+ return !match.resolved_at&&tagChallengeEndsAt(match)>now;
+}
 window.ravnTagMatches=()=>{
- const recent=[...tagMatches.values()].filter(match=>!match.resolved_at||Date.parse(match.resolved_at)>Date.now()-7*DAY)
+ const now=Date.now();
+ const active=[...tagMatches.values()].filter(match=>activeTagChallenge(match,now))
   .sort((a,b)=>Date.parse(b.invited_at)-Date.parse(a.invited_at));
- return recent.map(match=>`<article class="card"><h3>Tag Challenge</h3>${tagCard(match)}</article>`).join('');
+ return active.map(match=>`<article class="card"><h3>Tag Challenge</h3>${tagCard(match)}</article>`).join('');
 };
 function challengeStatus(item){
  const match=tagMatches.get(item.reply||item.id);
@@ -406,9 +416,12 @@ const navBar=()=>{
 };
 function scheduleExpiry(){
  clearTimeout(expiryTimer);
- const timed=[...data.stories,...data.posts.filter(p=>p.type==='reel')];
- if(!timed.length)return;
- const next=timed.reduce((min,p)=>Math.min(min,p.at+DAY),Infinity);
+ const now=Date.now(),timed=[...data.stories,...data.posts.filter(p=>p.type==='reel')];
+ // The response window can outlast the original reel. Re-render at the final
+ // challenge deadline even if no timed media remains in the current snapshot.
+ const matchDeadlines=[...tagMatches.values()].filter(match=>activeTagChallenge(match,now)).map(tagChallengeEndsAt);
+ const next=Math.min(timed.reduce((min,p)=>Math.min(min,p.at+DAY),Infinity),...matchDeadlines);
+ if(!Number.isFinite(next))return;
  expiryTimer=setTimeout(()=>{
   const active=p=>p.type==='post'||p.at+DAY>Date.now();
   data.posts=data.posts.filter(active);
