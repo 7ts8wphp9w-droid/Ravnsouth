@@ -1,4 +1,4 @@
-/* Regression on the staged 1.0.11 UI. Every backend and Google Play call is mocked. */
+/* Regression on the staged 1.0.12 UI. Every backend and Google Play call is mocked. */
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http');
 const {chromium}=require('playwright');
@@ -267,7 +267,7 @@ const server=http.createServer((req,res)=>{
   assert.equal(await page.evaluate(()=>testCalls.profileWrites),0);
   console.log('PASS: Android pull-to-refresh gesture, one read-only reload, no auth replay, awards, purchases, restore or writes; scroll, horizontal swipe, small pull, drafts, coach chat and connection failure protected.');
   assert.equal(errors.length,0,errors.join('; '));
-  console.log('PASS: mocked existing-member login + duplicate event, data preservation, Journal route, both coach back links, all five Google Play product mappings, Premium display, pending/restore/unavailable purchases, permission denial/toggle/settings, safe-area and responsive widths, Android 1.0.11.');
+  console.log('PASS: mocked existing-member login + duplicate event, data preservation, Journal route, both coach back links, all five Google Play product mappings, Premium display, pending/restore/unavailable purchases, permission denial/toggle/settings, safe-area and responsive widths, Android 1.0.12.');
  }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);server.close();process.exit(1)});
 
