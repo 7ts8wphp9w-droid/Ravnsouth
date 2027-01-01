@@ -70,3 +70,26 @@
  .rep-studio .rs-panels {width:100%}
  .rep-studio .rs-portrait {height:auto;max-height:none;width:min(100%,230px,33.75dvh);max-width:100%}
 }
+/* Audio trim and beat view, designed for the existing smoked-lilac Studio. */
+.rep-studio .rs-audio-editor {display:grid;gap:12px;min-width:0}
+.rep-studio .rs-audio-track {display:flex;align-items:center;gap:10px;padding:10px;border-radius:13px;background:#312140;border:1px solid var(--rs-border)}
+.rep-studio .rs-audio-track>div {flex:1;min-width:0}
+.rep-studio .rs-audio-track strong,.rep-studio .rs-audio-track span {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rep-studio .rs-audio-track strong {font-size:13px;color:var(--rs-text)}
+.rep-studio .rs-audio-track span {font-size:11px;color:var(--rs-muted);margin-top:3px}
+.rep-studio .rs-remove-track {width:32px;height:32px;font-size:19px;flex:none}
+.rep-studio .rs-wave {border:1px solid var(--rs-border);border-radius:11px;padding:8px;background:#100b18}
+.rep-studio .rs-wave canvas {display:block;width:100%;height:64px;object-fit:fill;border-radius:5px}
+.rep-studio .rs-wave-times {display:flex;justify-content:space-between;padding-top:5px;font-size:10px;color:var(--rs-muted);font-variant-numeric:tabular-nums}
+.rep-studio .rs-selection-row {display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--rs-accent);font-size:12px;font-weight:700}
+.rep-studio .rs-selection-row .rs-secondary {min-width:0;font-size:12px}
+.rep-studio .rs-beat {background:#120d1d;border:1px solid var(--rs-border);border-radius:12px;padding:12px;display:grid;gap:10px}
+.rep-studio .rs-beat strong {font-size:13px;color:var(--rs-text)}
+.rep-studio [data-rs-beat-result] {font-size:11px;color:#dac0ff;font-weight:700;text-align:right}
+.rep-studio .rs-beat p.rs-beat-help {margin:0;font-size:11px;color:var(--rs-muted)}
+.rep-studio .rs-timeline {display:flex;align-items:stretch;gap:3px;height:34px;min-width:0}
+.rep-studio .rs-cut-segment {min-width:0;display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;background:#4c3467;border:1px solid #b998db50;border-radius:6px;color:#f2e8ff;font-size:10px;font-weight:700;letter-spacing:-.1px}
+.rep-studio .rs-cut-segment:nth-child(even) {background:#332546}
+.rep-studio .rs-cut-info {margin:0;color:var(--rs-muted);font-size:11px;font-variant-numeric:tabular-nums}
+.rep-studio .rs-cut-summary {display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}
+.rep-studio .rs-undo-cut {border:0;background:none;color:#dbc0ff;text-decoration:underline;padding:5px 0;font-size:11px;white-space:nowrap;cursor:pointer}

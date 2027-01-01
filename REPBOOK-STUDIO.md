@@ -5,13 +5,13 @@
 The Studio opens from a new Reel, Reel Challenge or Tag Challenge composer. Existing photo/video upload, challenge rules, captions, tags, session and storage validation stay in the normal composer. No new database schema, backend service, deployment, paid SDK or licence is required by this preview.
 
 - Add, trim, reorder and remove up to 10 local clips or photos; 60-second portrait timeline.
-- AutoCut distributes the chosen length over clips and can approximately synchronise cuts to an estimated tempo of a user-supplied audio file.
+- AutoCut distributes the chosen length over clips and approximately synchronises feasible boundaries to the beat phase of a selected audio section, including loop resets. Includes manual BPM and first-beat offset, a visual cut strip, and Undo AutoCut.
 - One editable text overlay with font, colour, position, size, in/out times and animation; filters and cut/fade transitions.
-- Optional user-supplied audio with permission confirmation; audio and original sound volume controls. The files never leave the device during editing.
+- Optional user-supplied audio with permission confirmation; local waveform, precise start/end selection, selected-section audition, looping, fade in/out, and audio/original sound volume controls. The output uses a shared audio clock for timing and compression for mixed sound. The files never leave the device during editing.
 - Preview and export a playable 720 x 1280 video on browsers supporting Canvas capture, MediaRecorder and Web Audio. Existing media MIME, duration and 25 MB limits are checked again by the composer. Posting remains a separate explicit action.
 - Existing Reel upload remains available if Studio export isn't supported. Native iOS and Android WebView testing is mandatory before broad release. Keep the feature branch private from the current release pipeline; no merge or deployment until approval.
 
-The browser recording pipeline exports in real time. AutoCut is heuristic, not scene-detection AI, and timing can vary by device. Do not market advanced AI editing until it has been validated on supported devices.
+The browser recording pipeline exports in real time. AutoCut is heuristic, not scene-detection AI, and timing can vary by device. The beat grid is an estimate, not a guarantee that all boundaries can align; clip availability, trim offsets and the chosen total can constrain the result. Do not market advanced AI editing until it has been validated on supported devices.
 
 ## Phase 2: licensed audio
 
@@ -31,4 +31,4 @@ node --test tests/repbook-studio-unit.cjs
 node tests/repbook-studio-browser.cjs
 ```
 
-The browser test uses synthetic test images; it does not access Supabase or post to Repbook. Also perform physical-device testing on iOS and Android for media permissions, audio, screen-size layout, video file integrity, original upload, Reel Challenge and Tag Challenge reply, and interruptions. Never submit app releases as part of this isolated preview.
+The browser test uses synthetic test images and non-musical test pulses, including an analyser check for audible encoded audio; it does not access Supabase or post to Repbook. Also perform physical-device testing on iOS and Android for media permissions, audio, screen-size layout, video file integrity, original upload, Reel Challenge and Tag Challenge reply, and interruptions. Never submit app releases as part of this isolated preview.

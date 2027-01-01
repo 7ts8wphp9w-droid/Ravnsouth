@@ -36,3 +36,40 @@ test('existing post composer, validation and challenge rules are preserved',()=>
  assert.match(s,/arena==='tag'&&!replyTo&&!existing&&tags.length!==1/);
  assert(s.includes("if(arena&&!(pending?.type||existing?.mime||'').startsWith('video/'))"));
 });
+
+test('audio trim, loop, and fade respect the selected segment and reel length',()=>{
+ const a=E.musicWindow(180,{start:36,end:41,loop:true,fadeIn:.4,fadeOut:2},25);
+ assert.deepEqual(a,{start:36,end:41,length:5,loop:true,playing:25,fadeIn:.4,fadeOut:2});
+ const b=E.musicWindow(180,{start:36,end:41,loop:false,fadeIn:9,fadeOut:9},25);
+ assert.equal(b.playing,5);assert.equal(b.loop,false);assert.equal(b.fadeIn,2.5);assert.equal(b.fadeOut,2.5);
+ const c=E.musicWindow(180,{start:36,end:62,loop:true},25);
+ assert.equal(c.loop,false);assert.equal(c.playing,25);
+});
+test('beat grid accounts for nonzero track offset and restarts on each loop',()=>{
+ const config={interval:.5,phase:.2,offset:1,sectionLength:1.2,loop:true};
+ assert.deepEqual(E.beatGrid(config,4),[.2,.7,1.2,1.4,1.9,2.4,2.6,3.1,3.6,3.8]);
+ const noLoop=E.beatGrid({...config,loop:false},4);
+ assert.deepEqual(noLoop,[.2,.7,1.2]);
+});
+test('AutoCut snaps absolute boundaries to offset beats without changing total duration',()=>{
+ const config={interval:.5,phase:.2,offset:.05,sectionLength:25,loop:false};
+ const result=E.autoCut(clips,15,config);
+ assert.equal(E.duration(result),15);assert.equal(E.cutStats(result,config).aligned,2);
+ const entries=E.timeline(result);
+ assert(Math.abs(entries[1].at%0.5-.15)<.002);
+ assert(Math.abs(entries[2].at%0.5-.15)<.002);
+});
+test('rhythm detects a phase within a later selected audio section and does not use silent intro',()=>{
+ const rate=1000,pulse=new Float32Array(rate*20);
+ // Non-musical test pulses start at 4.2s on a 2 Hz grid.
+ for(let k=4200;k<pulse.length;k+=500)for(let i=k;i<Math.min(k+30,pulse.length);i++)pulse[i]=1;
+ assert.equal(E.estimateRhythm(pulse,rate,0,3),null);
+ const r=E.estimateRhythm(pulse,rate,5.03,10);assert(r&&Math.abs(r.bpm-120)<8);
+ const phaseError=Math.min(Math.abs(r.phase-.2),Math.abs(r.phase+.5-.2),Math.abs(r.phase-.5-.2));
+ assert(phaseError<.07,'phase should be anchored to source time, got '+r.phase);
+});
+test('bounded waveform samples reveal signal and preserve silence',()=>{
+ const pcm=new Float32Array(4000);pcm.fill(.6,1000,1500);
+ const peaks=E.waveformPeaks(pcm,64);assert.equal(peaks.length,64);
+ assert(peaks[0]===0&&Math.max(...peaks)===1&&peaks[20]>.9);
+});

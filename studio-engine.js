@@ -26,47 +26,124 @@ function locate(clips,time){
   const t=clamp(time,0,duration(clips)),item=entries.find(c=>t<c.at+c.length)||entries.at(-1);
   return {item,local:clamp(t-item.at,0,item.length),time:t};
 }
-/* Distribute a target duration across sources, snapping interior cut lengths to an estimated beat interval when possible. */
-function autoCut(clips,target,beatInterval=0){
+/* A selected audio window is expressed in source-track seconds, not reel seconds. */
+function audioRange(duration,start=0,end=duration){
+  const max=Math.max(MIN_CLIP,Number(duration)||MIN_CLIP),a=clamp(start,0,max-MIN_CLIP);
+  return {start:round(a),end:round(clamp(end,a+MIN_CLIP,max))};
+}
+function musicWindow(duration,options={},total=MAX_SECONDS){
+  const r=audioRange(duration,options.start??0,options.end??duration),length=round(r.end-r.start);
+  const loop=options.loop!==false&&length+.001<total,playing=loop?total:Math.min(total,length);
+  let fadeIn=clamp(options.fadeIn??0,0,Math.min(3,playing/2)),fadeOut=clamp(options.fadeOut??0,0,Math.min(3,playing/2));
+  return {...r,length,loop,playing,fadeIn,fadeOut};
+}
+/* Generate a grid in reel time from the estimated beat phase in the source audio.
+   Each loop starts at the same trim offset, so an imperfect loop never accumulates phase error. */
+function beatGrid(config,total){
+  const interval=Number(config?.interval);
+  if(!Number.isFinite(interval)||interval<.25||interval>1.25||total<=0)return [];
+  const phase=((Number(config?.phase)||0)%interval+interval)%interval,offset=Number(config?.offset)||0;
+  const section=Number(config?.sectionLength);
+  const length=Number.isFinite(section)&&section>=MIN_CLIP?section:total;
+  const loop=Boolean(config?.loop);
+  const first=((phase-offset)%interval+interval)%interval;
+  const stops=[];
+  for(let pass=0;pass<(loop?Math.ceil(total/length):1);pass++){
+    const base=pass*length,limit=Math.min(length,total-base);
+    // Do not cut exactly at a loop boundary unless that boundary is a beat.
+    for(let local=first;local<=limit+.0005;local+=interval){
+      const t=round(base+local);
+      if(t>0&&t<total&&t<=base+limit+.0005&&(!stops.length||t>stops.at(-1)+.001))stops.push(t);
+    }
+  }
+  return stops;
+}
+/* Pick an absolute beat near each desired boundary, while preserving enough source media
+   for all later clips. Falls back to an even cut when no beat is feasible. */
+function autoCut(clips,target,sync=0){
   if(!clips.length)return [];
   const available=clips.map(c=>Math.max(0,c.duration-clipRange(c).start));
-  let remaining=Math.min(clamp(target,clips.length*MIN_CLIP,MAX_SECONDS),available.reduce((a,b)=>a+b,0));
+  const total=Math.min(clamp(target,clips.length*MIN_CLIP,MAX_SECONDS),available.reduce((a,b)=>a+b,0));
+  const grid=beatGrid(typeof sync==='number'?{interval:sync,phase:0}:sync,total);
+  let at=0;
   return clips.map((c,i)=>{
-    const tail=available.slice(i+1),tailCap=tail.reduce((a,b)=>a+b,0);
+    const remaining=total-at,tail=available.slice(i+1),tailCap=tail.reduce((a,b)=>a+b,0);
     const low=Math.max(MIN_CLIP,remaining-tailCap),high=Math.min(available[i],remaining-tail.length*MIN_CLIP);
     let length=clamp(remaining/(clips.length-i),low,Math.max(low,high));
-    if(i<clips.length-1&&Number.isFinite(beatInterval)&&beatInterval>=.25&&beatInterval<=1.25){
-      const first=Math.ceil(low/beatInterval),last=Math.floor(high/beatInterval);
-      if(first<=last)length=clamp(Math.round(length/beatInterval),first,last)*beatInterval;
+    if(i<clips.length-1&&grid.length){
+      const feasible=grid.filter(t=>t>=at+low-.0005&&t<=at+high+.0005);
+      if(feasible.length){
+        const desired=at+length;
+        const boundary=feasible.reduce((best,t)=>Math.abs(t-desired)<Math.abs(best-desired)?t:best,feasible[0]);
+        length=boundary-at;
+      }
     }
     if(i===clips.length-1)length=clamp(remaining,MIN_CLIP,available[i]);
     const start=clipRange(c).start,range=clipRange(c,start,start+length);
-    remaining-=range.end-range.start;
+    at=round(at+range.end-range.start);
     return {...c,...range};
   });
 }
-/* Lightweight local onset/autocorrelation heuristic; no remote analysis or claimed exact beat matching. */
-function estimateRhythm(pcm,sampleRate){
-  if(!pcm||!sampleRate||pcm.length<sampleRate*3)return null;
-  const hop=Math.max(16,Math.floor(sampleRate*.02)),n=Math.min(Math.floor(pcm.length/hop),3000),flux=[];
+function cutStats(clips,config){
+  const entries=timeline(clips),grid=beatGrid(config,duration(clips)),cuts=entries.slice(1).map(c=>c.at);
+  return {aligned:cuts.filter(t=>grid.some(beat=>Math.abs(t-beat)<.035)).length,total:cuts.length};
+}
+/* Lightweight onset autocorrelation, including absolute first-beat phase. Analyse only
+   the selected section, up to 60s, rather than assuming the start of a song is representative. */
+function estimateRhythm(pcm,sampleRate,offset=0,length=60){
+  if(!pcm||!sampleRate)return null;
+  const begin=Math.floor(clamp(offset,0,pcm.length/sampleRate)*sampleRate);
+  const hop=Math.max(16,Math.floor(sampleRate*.02)),available=Math.min(pcm.length-begin,Math.max(0,Math.floor(length*sampleRate)));
+  if(available<sampleRate*3)return null;
+  const n=Math.min(Math.floor(available/hop),3000),flux=[];
   let prev=0,mean=0;
   for(let k=0;k<n;k++){
-    let e=0;const off=k*hop;for(let i=0;i<hop;i+=4)e+=pcm[off+i]*pcm[off+i];
-    e=Math.sqrt(e/Math.ceil(hop/4));const f=Math.max(0,e-prev);prev=e;flux.push(f);mean+=f;
+    let e=0;const off=begin+k*hop;for(let i=0;i<hop;i+=4)e+=pcm[off+i]*pcm[off+i];
+    e=Math.sqrt(e/Math.ceil(hop/4));
+    // Ignore the artificial jump at the selection boundary: it may be mid-beat.
+    const f=k===0?0:Math.max(0,e-prev);prev=e;flux.push(f);mean+=f;
   }
   mean/=n;if(mean<.00001)return null;
   const a=flux.map(x=>Math.max(0,x-mean*.5));
-  let energy=a.reduce((s,x)=>s+x*x,0);if(energy<.00001)return null;
-  const sec=hop/sampleRate,lo=Math.ceil(60/185/sec),hi=Math.floor(60/65/sec);let best={lag:0,score:0};
+  if(a.reduce((s,x)=>s+x*x,0)<.00001)return null;
+  const sec=hop/sampleRate,lo=Math.ceil(60/200/sec),hi=Math.floor(60/60/sec);let best={lag:0,score:0};
   for(let lag=lo;lag<=hi;lag++){
     let cross=0,left=0,right=0;
     for(let i=lag;i<n;i++){cross+=a[i]*a[i-lag];left+=a[i]**2;right+=a[i-lag]**2}
     const score=cross/Math.sqrt(left*right||1);
-    // Prefer the shorter periodic interval on exact multiples.
     if(score>best.score+.015)best={lag,score};
   }
   if(best.score<.18||!best.lag)return null;
-  return {interval:best.lag*sec,bpm:Math.round(60/(best.lag*sec)),confidence:best.score};
+  // Refine the period from actual onset indices near the chosen lag, preventing long-range drift.
+  const peaks=[];
+  const maxFlux=a.reduce((m,v)=>Math.max(m,v),0),threshold=Math.max(maxFlux*.18,mean*1.2);
+  for(let i=1;i<n-1;i++)if(a[i]>=threshold&&a[i]>=a[i-1]&&a[i]>a[i+1])peaks.push(i);
+  const diffs=[];
+  for(let i=1;i<peaks.length;i++){
+    const d=peaks[i]-peaks[i-1],multiple=Math.round(d/best.lag);
+    if(multiple>=1&&multiple<=4&&Math.abs(d/multiple-best.lag)<=2.2)diffs.push(d/multiple);
+  }
+  const lag=diffs.length>=3?diffs.sort((x,y)=>x-y)[Math.floor(diffs.length/2)]:best.lag,interval=lag*sec;
+  // Circular mean of strong onsets gives phase relative to source, not the chosen trim.
+  let sx=0,sy=0,weight=0;
+  for(const i of peaks){const angle=2*Math.PI*i/lag,w=a[i];sx+=Math.cos(angle)*w;sy+=Math.sin(angle)*w;weight+=w}
+  const coherence=weight?Math.hypot(sx,sy)/weight:0;
+  const phaseLocal=coherence>.2?((Math.atan2(sy,sx)/(2*Math.PI)+1)%1)*interval:0;
+  const phase=(((begin/sampleRate+phaseLocal)%interval)+interval)%interval;
+  return {interval,bpm:Math.round(60/interval),phase,confidence:best.score,phaseConfidence:coherence};
+}
+/* Downsample privately for a lightweight visual waveform without copying raw audio. */
+function waveformPeaks(pcm,bars=160){
+  const n=Math.round(clamp(bars,16,512));if(!pcm?.length)return [];
+  const out=[];
+  for(let k=0;k<n;k++){
+    const start=Math.floor(k*pcm.length/n),end=Math.max(start+1,Math.floor((k+1)*pcm.length/n));
+    // Bound the work even for long, high-sample-rate recordings.
+    const stride=Math.max(1,Math.floor((end-start)/600));let peak=0;
+    for(let i=start;i<Math.min(end,pcm.length);i+=stride)peak=Math.max(peak,Math.abs(pcm[i]||0));
+    out.push(clamp(peak,0,1));
+  }
+  const mx=Math.max(.05,...out);return out.map(v=>v/mx);
 }
 function normaliseText(value={}){
   return {text:String(value.text||'').slice(0,120),position:['top','middle','bottom'].includes(value.position)?value.position:'bottom',
@@ -169,6 +246,8 @@ async function renderTimeline({canvas,clips,settings,audioContext,musicBuffer,so
   if(record&&!exportSupported())throw Error('Video export is not supported on this device. Try a modern browser.');
   const aborted=()=>{if(signal?.aborted||document.hidden)throw Error('Editing was stopped. Keep Studio in the foreground during preview or export.')};
   const destination=record?audioContext.createMediaStreamDestination():audioContext.destination;
+  // Keep combined source and soundtrack levels from overloading the output.
+  const mix=audioContext.createDynamicsCompressor();mix.threshold.value=-5;mix.knee.value=10;mix.ratio.value=6;mix.attack.value=.003;mix.release.value=.12;mix.connect(destination);
   const nodes=[],chunks=[];let music,recorder,stream,stopPromise,started=false,recordStart=0,seconds=0;
   try{
     await audioContext.resume();aborted();
@@ -176,12 +255,16 @@ async function renderTimeline({canvas,clips,settings,audioContext,musicBuffer,so
       if(item.element?.tagName==='VIDEO'){
         await seek(item.element,item.start);aborted();
         const source=sourceFor(item.element),gain=audioContext.createGain();gain.gain.value=clamp(settings.originalVolume,0,1);
-        source.connect(gain);gain.connect(destination);nodes.push({source,gain});
+        source.connect(gain);gain.connect(mix);nodes.push({source,gain});
       }
     }
+    let musicGain,window;
     if(musicBuffer){
-      const gain=audioContext.createGain();gain.gain.value=clamp(settings.musicVolume,0,1);
-      music=audioContext.createBufferSource();music.buffer=musicBuffer;music.loop=musicBuffer.duration<total;music.connect(gain);gain.connect(destination);nodes.push({source:music,gain});
+      const gain=audioContext.createGain();musicGain=gain;
+      window=musicWindow(musicBuffer.duration,settings.musicSection,total);
+      music=audioContext.createBufferSource();music.buffer=musicBuffer;music.loop=window.loop;
+      if(window.loop){music.loopStart=window.start;music.loopEnd=window.end}
+      music.connect(gain);gain.connect(mix);nodes.push({source:music,gain});
     }
     draw(canvas,entries[0],0,settings,0);
     if(record){
@@ -192,14 +275,21 @@ async function renderTimeline({canvas,clips,settings,audioContext,musicBuffer,so
       stopPromise=new Promise((resolve,reject)=>{recorder.onstop=resolve;recorder.onerror=()=>reject(Error('Video encoding failed. Try a shorter reel.'))});stopPromise.catch(()=>{});
       recorder.start(250);started=true;recordStart=performance.now();
     }
-    music?.start();
+    // One master clock for audio and clip boundaries; avoid accumulating play/seek latency at each cut.
+    const master=audioContext.currentTime;
+    if(music&&window){
+      const volume=clamp(settings.musicVolume,0,1),g=musicGain.gain,end=master+window.playing;
+      g.setValueAtTime(window.fadeIn?0:volume,master);
+      if(window.fadeIn)g.linearRampToValueAtTime(volume,master+window.fadeIn);
+      if(window.fadeOut){g.setValueAtTime(volume,end-window.fadeOut);g.linearRampToValueAtTime(0,end)}
+      music.start(master,window.start);music.stop(end);
+    }
     for(const item of entries){
       aborted();
       const video=item.element?.tagName==='VIDEO'?item.element:null;
-      if(video){video.muted=false;await video.play()}
-      const begin=performance.now();
+      if(video){video.muted=false;await video.play();if(audioContext.currentTime-master-item.at>Math.min(.45,item.length/2))throw Error('This device is struggling to keep the clips in sync. Try shorter clips.')}
       while(true){
-        aborted();const local=Math.min(item.length,(performance.now()-begin)/1000);
+        aborted();const now=audioContext.currentTime-master,local=clamp(now-item.at,0,item.length);
         draw(canvas,item,local,settings,item.at+local);onProgress(clamp((item.at+local)/total,0,1),item.at+local);
         if(local>=item.length)break;
         await waitFrame();
@@ -220,8 +310,9 @@ async function renderTimeline({canvas,clips,settings,audioContext,musicBuffer,so
     try{music?.stop()}catch(_){}
     if(started&&recorder?.state!=='inactive'){try{recorder.stop();await stopPromise}catch(_){}}
     for(const {source,gain} of nodes){try{source.disconnect(gain);gain.disconnect()}catch(_){}}
+    try{mix.disconnect()}catch(_){}
     if(stream)stream.getTracks().forEach(t=>t.stop());if(record)destination.stream?.getTracks().forEach(t=>t.stop());
   }
 }
-return {MAX_SECONDS,MIN_CLIP,MAX_CLIPS,MAX_MB,filters,colours,clamp,clipRange,timeline,duration,locate,autoCut,estimateRhythm,normaliseText,draw,patchWebmDuration,exportSupported,supportedMime,seek,renderTimeline};
+return {MAX_SECONDS,MIN_CLIP,MAX_CLIPS,MAX_MB,filters,colours,clamp,clipRange,timeline,duration,locate,audioRange,musicWindow,beatGrid,cutStats,autoCut,estimateRhythm,waveformPeaks,normaliseText,draw,patchWebmDuration,exportSupported,supportedMime,seek,renderTimeline};
 });
