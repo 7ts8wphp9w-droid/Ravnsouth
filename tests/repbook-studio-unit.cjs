@@ -73,3 +73,42 @@ test('bounded waveform samples reveal signal and preserve silence',()=>{
  const peaks=E.waveformPeaks(pcm,64);assert.equal(peaks.length,64);
  assert(peaks[0]===0&&Math.max(...peaks)===1&&peaks[20]>.9);
 });
+
+test('fractional-hop beat detection stays on tempo across 25 seconds, including half-time aliases',()=>{
+ const intervalError=(x,y,period)=>Math.abs(((x-y+period/2)%period+period)%period-period/2);
+ for(const bpm of [60,72,90,100,110,123,137,150,175,200,215,220]){
+   const rate=16000,pcm=new Float32Array(rate*32),period=60/bpm,phase=.17;
+   for(let t=phase;t<32;t+=period){
+     const at=Math.floor(t*rate);for(let j=0;j<240&&at+j<pcm.length;j++)pcm[at+j]=1;
+   }
+   const r=E.estimateRhythm(pcm,rate,1.13,25);
+   assert(r&&Math.abs(r.bpm-bpm)<=1,'tempo '+bpm+' detected as '+r?.bpm);
+   assert(intervalError(r.phase,phase,period)<.035,'phase offset at '+bpm);
+   assert(Math.abs(r.interval-period)*25/period<.025,'25-second drift at '+bpm);
+ }
+});
+test('five thousand seeded AutoCut projects respect source limits, duration, order and minimum trim',()=>{
+ let seed=11;const rand=()=>((seed=(seed*1664525+1013904223)>>>0)/2**32);
+ for(let i=0;i<5000;i++){
+   const clips=Array.from({length:1+Math.floor(rand()*10)},(_,idx)=>{
+     const duration=.25+rand()*35,start=rand()*(duration-.25);return {id:idx,duration,start,end:duration};
+   });
+   const target=5+rand()*55,config={interval:.25+rand()*.75,phase:rand(),offset:rand()*20,sectionLength:.25+rand()*15,loop:rand()>.5};
+   const untouched=JSON.stringify(clips),cut=E.autoCut(clips,target,config);
+   const expected=Math.min(Math.max(clips.length*.25,target),60,clips.reduce((n,c)=>n+c.duration-E.clipRange(c).start,0));
+   assert.equal(JSON.stringify(clips),untouched);assert.deepEqual(cut.map(c=>c.id),clips.map(c=>c.id));
+   assert(Math.abs(E.duration(cut)-expected)<.007);
+   assert(E.duration(cut)<=60.001);
+   cut.forEach(c=>assert(c.start>=0&&c.end<=c.duration+.001&&c.end-c.start>=.249999));
+   const stats=E.cutStats(cut,config);assert(stats.aligned>=0&&stats.aligned<=stats.total);
+ }
+});
+test('short and silent audio, loop off, and maximum duration constraints are safe',()=>{
+ assert.equal(E.estimateRhythm(new Float32Array(16000*2),16000),null);
+ assert.equal(E.estimateRhythm(new Float32Array(16000*10).fill(.2),16000),null);
+ assert.deepEqual(E.autoCut([],25),[]);
+ assert.deepEqual(E.beatGrid({interval:NaN},60),[]);
+ const section=E.musicWindow(.25,{start:100,end:-1,loop:false,fadeIn:5,fadeOut:5},60);
+ assert.deepEqual(section,{start:0,end:.25,length:.25,loop:false,playing:.25,fadeIn:.125,fadeOut:.125});
+ assert.equal(E.duration(E.autoCut(Array.from({length:10},()=>({duration:15,start:0,end:15})),100)),60);
+});

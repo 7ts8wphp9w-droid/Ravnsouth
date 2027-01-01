@@ -106,31 +106,43 @@ function estimateRhythm(pcm,sampleRate,offset=0,length=60){
   mean/=n;if(mean<.00001)return null;
   const a=flux.map(x=>Math.max(0,x-mean*.5));
   if(a.reduce((s,x)=>s+x*x,0)<.00001)return null;
-  const sec=hop/sampleRate,lo=Math.ceil(60/200/sec),hi=Math.floor(60/60/sec);let best={lag:0,score:0};
+  const sec=hop/sampleRate,lo=Math.ceil(60/220/sec),hi=Math.floor(60/60/sec),scores=[];
   for(let lag=lo;lag<=hi;lag++){
     let cross=0,left=0,right=0;
     for(let i=lag;i<n;i++){cross+=a[i]*a[i-lag];left+=a[i]**2;right+=a[i-lag]**2}
-    const score=cross/Math.sqrt(left*right||1);
-    if(score>best.score+.015)best={lag,score};
+    scores.push({lag,score:cross/Math.sqrt(left*right||1)});
   }
-  if(best.score<.18||!best.lag)return null;
-  // Refine the period from actual onset indices near the chosen lag, preventing long-range drift.
+  // Evaluate a small number of strong autocorrelation peaks at fractional-hop
+  // precision. Integer-hop estimates otherwise drift noticeably over long reels.
   const peaks=[];
   const maxFlux=a.reduce((m,v)=>Math.max(m,v),0),threshold=Math.max(maxFlux*.18,mean*1.2);
-  for(let i=1;i<n-1;i++)if(a[i]>=threshold&&a[i]>=a[i-1]&&a[i]>a[i+1])peaks.push(i);
-  const diffs=[];
-  for(let i=1;i<peaks.length;i++){
-    const d=peaks[i]-peaks[i-1],multiple=Math.round(d/best.lag);
-    if(multiple>=1&&multiple<=4&&Math.abs(d/multiple-best.lag)<=2.2)diffs.push(d/multiple);
+  for(let i=1;i<n-1;i++)if(a[i]>=threshold&&a[i]>=a[i-1]&&a[i]>a[i+1])peaks.push({at:i+.5,weight:a[i]});
+  if(peaks.length<3)return null;
+  const candidates=scores.filter((p,i)=>p.score>=.18&&p.score>=(scores[i-1]?.score??0)&&p.score>=(scores[i+1]?.score??0))
+    .sort((x,y)=>y.score-x.score).slice(0,6);
+  if(!candidates.length)return null;
+  function phaseFit(lag){
+    let sx=0,sy=0,weight=0;
+    for(const p of peaks){const angle=2*Math.PI*p.at/lag;sx+=Math.cos(angle)*p.weight;sy+=Math.sin(angle)*p.weight;weight+=p.weight}
+    return {lag,coherence:weight?Math.hypot(sx,sy)/weight:0,phase:((Math.atan2(sy,sx)/(2*Math.PI)+1)%1)*lag};
   }
-  const lag=diffs.length>=3?diffs.sort((x,y)=>x-y)[Math.floor(diffs.length/2)]:best.lag,interval=lag*sec;
-  // Circular mean of strong onsets gives phase relative to source, not the chosen trim.
-  let sx=0,sy=0,weight=0;
-  for(const i of peaks){const angle=2*Math.PI*i/lag,w=a[i];sx+=Math.cos(angle)*w;sy+=Math.sin(angle)*w;weight+=w}
-  const coherence=weight?Math.hypot(sx,sy)/weight:0;
-  const phaseLocal=coherence>.2?((Math.atan2(sy,sx)/(2*Math.PI)+1)%1)*interval:0;
-  const phase=(((begin/sampleRate+phaseLocal)%interval)+interval)%interval;
-  return {interval,bpm:Math.round(60/interval),phase,confidence:best.score,phaseConfidence:coherence};
+  let best=null;
+  for(const candidate of candidates){
+    let fit=null;
+    const minLag=Math.max(60/220/sec,candidate.lag-1),maxLag=Math.min(60/60/sec,candidate.lag+1);
+    for(let lag=minLag;lag<=maxLag+.00001;lag+=.02){const result=phaseFit(lag);if(!fit||result.coherence>fit.coherence)fit=result}
+    if(!fit)continue;
+    const centre=fit.lag;
+    for(let lag=Math.max(minLag,centre-.025);lag<=Math.min(maxLag,centre+.025)+.00001;lag+=.002){const result=phaseFit(lag);if(result.coherence>fit.coherence)fit=result}
+    // Penalise half-time aliases: alternate pulses do not share a coherent
+    // phase at twice their true period. A little autocorrelation still helps
+    // avoid interpreting unrelated, irregular transients as a beat.
+    const quality=.45*candidate.score+.55*fit.coherence;
+    if(!best||quality>best.quality+.01||(Math.abs(quality-best.quality)<=.01&&fit.lag<best.lag))best={...fit,quality,score:candidate.score};
+  }
+  if(!best||best.coherence<.25||best.quality<.35)return null;
+  const interval=best.lag*sec,phase=(((begin/sampleRate+best.phase*sec)%interval)+interval)%interval;
+  return {interval,bpm:Math.round(60/interval),phase,confidence:best.score,phaseConfidence:best.coherence};
 }
 /* Downsample privately for a lightweight visual waveform without copying raw audio. */
 function waveformPeaks(pcm,bars=160){
@@ -238,7 +250,21 @@ function seek(element,time){
     try{element.currentTime=next}catch(e){finish(e)}
   });
 }
-const waitFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+// Stop immediately when preview/export is cancelled or the document is hidden.
+ // A background tab can suspend requestAnimationFrame indefinitely.
+function waitFrame(signal){
+  return new Promise((resolve,reject)=>{
+    let frame;const cancelled=()=>finish(Error('Editing was stopped. Keep Studio in the foreground during preview or export.'));
+    const visibility=()=>{if(document.hidden)cancelled()};
+    function finish(err){
+      cancelAnimationFrame(frame);signal?.removeEventListener('abort',cancelled);document.removeEventListener('visibilitychange',visibility);
+      err?reject(err):resolve();
+    }
+    if(signal?.aborted||document.hidden){cancelled();return}
+    signal?.addEventListener('abort',cancelled,{once:true});document.addEventListener('visibilitychange',visibility);
+    frame=requestAnimationFrame(()=>finish());
+  });
+}
 /* Audio routes from user-selected files only. Export runs locally, and is handed to normal composer validation. */
 async function renderTimeline({canvas,clips,settings,audioContext,musicBuffer,sourceFor,record=false,signal,onProgress=()=>{}}){
   const entries=timeline(clips),total=duration(clips);
@@ -292,7 +318,7 @@ async function renderTimeline({canvas,clips,settings,audioContext,musicBuffer,so
         aborted();const now=audioContext.currentTime-master,local=clamp(now-item.at,0,item.length);
         draw(canvas,item,local,settings,item.at+local);onProgress(clamp((item.at+local)/total,0,1),item.at+local);
         if(local>=item.length)break;
-        await waitFrame();
+        await waitFrame(signal);
       }
       video?.pause();
     }

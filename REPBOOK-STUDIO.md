@@ -29,6 +29,7 @@ Run:
 ```
 node --test tests/repbook-studio-unit.cjs
 node tests/repbook-studio-browser.cjs
+node tests/repbook-studio-edge-browser.cjs
 ```
 
-The browser test uses synthetic test images and non-musical test pulses, including an analyser check for audible encoded audio; it does not access Supabase or post to Repbook. Also perform physical-device testing on iOS and Android for media permissions, audio, screen-size layout, video file integrity, original upload, Reel Challenge and Tag Challenge reply, and interruptions. Never submit app releases as part of this isolated preview.
+The unit suite includes 5,000 seeded AutoCut scenarios and fractional BPM/phase checks at 12 tempos. Browser tests use synthetic images, non-musical calibration signals and a generated source video to measure soundtrack isolation, original audio mixing, looping, fades, video-to-photo cuts, cancellation/retry, input recovery and responsive layout; it does not access Supabase or post to Repbook. Also perform physical-device testing on iOS and Android for media permissions, audio, screen-size layout, video file integrity, original upload, Reel Challenge and Tag Challenge reply, and interruptions. Never submit app releases as part of this isolated preview.

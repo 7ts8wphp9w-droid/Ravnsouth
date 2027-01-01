@@ -24,6 +24,7 @@ jobs:
           npm install --no-save --package-lock=false playwright@1.58.2
           npx playwright install --with-deps chromium
           node tests/repbook-studio-browser.cjs
+          node tests/repbook-studio-edge-browser.cjs
           node tests/tag-challenge-layout.cjs
           node tests/tag-profile-bubbles.cjs
           node tests/tag-people-bubbles.cjs
