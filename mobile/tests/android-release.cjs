@@ -186,7 +186,7 @@ const server=http.createServer((req,res)=>{
   assert.equal(await page.locator('[data-device-toggle]').isDisabled(),true);
   await page.locator('[data-android-notification-settings]').click();
   await page.waitForFunction(()=>testCalls.settings===1);
-  assert.match(await page.locator('main').innerText(),/1\.0\.11/);
+  assert.match(await page.locator('main').innerText(),/1\.0\.12/);
   const header=await page.locator('.topbar').boundingBox();assert.ok(header.y>=59);
   for(const width of [320,390,430,834]){
     await page.setViewportSize({width,height:844});
