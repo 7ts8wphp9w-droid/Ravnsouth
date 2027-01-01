@@ -198,8 +198,8 @@ const celebrations = (() => {
 function commentRecord(row,me){
  return {id:row.id,text:row.body,author:row.user_id===me?'me':row.user_id,createdAt:row.created_at,parentId:row.parent_comment_id??null};
 }
-window.loadCommunity=async()=>{
- const version=++feedVersion,me=community.identity(),live=await community.snapshot();
+window.loadCommunity=async({readOnly=false}={})=>{
+ const version=++feedVersion,me=community.identity(),live=await community.snapshot({claimHonours:!readOnly});
  const views=await community.reelViews(live.posts.map(post=>post.id)).catch(()=>null);
  if(version!==feedVersion||community.identity()!==me)return;
  if(views){
@@ -242,7 +242,8 @@ window.loadCommunity=async()=>{
  allFollows=live.follows;data.following=allFollows.filter(f=>f.follower_id===me).map(f=>f.followed_id);
  scores=live.scores;ownBadges=live.own;
  const leading=live.months[0];verifiedMonth=leading?{verified:true,rank:1,month:leading.month,daysAtNumberOne:leading.days}:null;
- celebrations.update(me,arenaTrophyData(),live.daily);
+ if(!readOnly)celebrations.update(me,arenaTrophyData(),live.daily);
+ return true;
 };
 const member=id=>id==='me'?{id,name:s.name,bio:data.bio}:people.find(p=>p.id===id)||{id,name:'Member',bio:''};
 const portrait=(id,size='')=>{
@@ -398,7 +399,10 @@ function mediaAvailable(item){
 }
 const navBar=()=>{
  const active=sharedMediaRoute()?.home||path();
- return `<nav class="vs-nav rep-dock" aria-label="Repbook">${[['/repbook','Feed','gym'],['/repbook/reels','Reels','filmReel'],['/repbook/challenges','Arena','challenge'],['/repbook/journal','Journal','journal'],['/repbook/members','People','people'],['/profile','Profile','profile']].map(([url,label,glyph])=>`<a href="#${url}" ${active===url||url==='/repbook'&&active==='/repbook/feed'?'aria-current="page"':''}>${icon(glyph)}<span>${label}</span></a>`).join('')}</nav>`;
+ return `<nav class="vs-nav rep-dock" aria-label="Repbook">${[['/repbook','Feed','gym'],['/repbook/reels','Reels','filmReel'],['/repbook/challenges','Arena','challenge'],['/repbook/journal','Journal','journal'],['/repbook/members','People','people'],['/profile','Profile','profile']] .map(([url,label,glyph])=>{
+  const section={'/repbook':'feed','/repbook/reels':'reels','/repbook/challenges':'arena','/repbook/members':'people','/profile':'profile'}[url];
+  return `<a href="#${url}" ${section?'class="ravn-count-host" data-ravn-open-section="'+section+'"':''} ${active===url||url==='/repbook'&&active==='/repbook/feed'?'aria-current="page"':''}>${icon(glyph)}<span>${label}</span>${section?(window.ravnBell?.badge(section)||''):''}</a>`;
+ }).join('')}</nav>`;
 };
 function scheduleExpiry(){
  clearTimeout(expiryTimer);
@@ -415,33 +419,6 @@ function scheduleExpiry(){
   scheduleExpiry();
  },Math.max(0,next-Date.now()));
 }
-function activityAlerts(){
- const me=community.identity();
- const follows=allFollows.filter(row=>row.followed_id===me&&row.follower_id!==me).map(row=>({
-  key:'follow/'+row.follower_id+'/'+(row.created_at||''),actor:row.follower_id,
-  message:'followed you',time:Date.parse(row.created_at)||0
- }));
- const tags=[...data.posts,...data.stories].filter(item=>item.author!=='me'&&item.tags.includes(me)&&!tagMatches.has(item.id)).map(item=>({
-  key:'tag/'+item.id,actor:item.author,id:item.id,time:item.at,
-  message:item.arenaMode&&!item.reply?'challenged you in the Arena':'tagged you in a '+item.type
- }));
- const matches=[...tagMatches.values()].filter(m=>m.creator_id===me||m.challenger_id===me).flatMap(m=>{
-  const base={matchId:m.challenge_id};
-  const invited={...base,key:'tag-match/'+m.challenge_id,time:Date.parse(m.invited_at),
-   message:m.creator_id===me?'Tag Challenge sent to '+tagMember(m.challenger_id)+'.':tagMember(m.creator_id)+' challenged you. Reply by '+tagDate(m.reply_deadline)+'.'};
-  const response=m.response_id?{...base,key:'tag-reply/'+m.challenge_id,time:Date.parse(m.response_expires_at)-DAY,message:'Tag Challenge response posted. Both reels get 24 hours.'}:null;
-  const result=m.resolved_at?{...base,key:'tag-result/'+m.challenge_id,time:Date.parse(m.resolved_at),message:tagResult(m)}:null;
-  return [invited,response,result].filter(Boolean);
- });
- return [...follows,...tags,...matches,...expiryAlerts].sort((a,b)=>b.time-a.time);
-}
-function readAlertKeys(){
- try{return new Set(JSON.parse(localStorage.getItem('repbook-alerts/'+community.identity())||'[]'))}catch{return new Set()}
-}
-function alertsButton(){
- const read=readAlertKeys(),count=activityAlerts().filter(row=>!read.has(row.key)).length;
- return `<button class="rep-glass" type="button" data-vs="alerts" aria-label="Notifications, ${count} unread"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 17h16l-2-3V9a6 6 0 0 0-12 0v5zM10 20a2 2 0 0 0 4 0"/></svg>${count?'<strong>'+count+'</strong>':''}</button>`;
-}
 const deviceKey=()=> 'repbook-device/'+community.identity();
 function enabled(){
  try{return window.Notification?.permission==='granted'&&localStorage.getItem(deviceKey())==='on'}catch{return false}
@@ -454,9 +431,9 @@ function deviceControls(dialog){
  function paint(){
   button.hidden=true;
   if(ios&&!navigator.standalone&&!matchMedia('(display-mode: standalone)').matches){
-   status.textContent='For iPhone or iPad notifications, use Safari → Share → Add to Home Screen. Open Repbook from there and tap the bell.';
+   status.textContent='For iPhone or iPad notifications, use Safari → Share → Add to Home Screen. Open Repbook from there and enable device notifications in your profile settings.';
   }else if(!window.Notification||!navigator.serviceWorker||!window.ServiceWorkerRegistration?.prototype.showNotification){
-   status.textContent='Device notifications are unavailable here. You can still check the bell.';
+   status.textContent='Device notifications are unavailable here. Section counters still work.';
   }else if(Notification.permission==='denied'){
    status.textContent='Notifications are blocked. Allow them in your browser or device settings.';
   }else{
@@ -482,35 +459,12 @@ function deviceControls(dialog){
   finally{button.disabled=false}
  };
 }
-async function notifyActivity(previous,key){
- if(!previous||key!==deviceKey()||!enabled())return;
- const read=readAlertKeys();
- if(!activityAlerts().some(row=>!previous.has(row.key)&&!read.has(row.key)))return;
- try{
-  const worker=await navigator.serviceWorker.getRegistration();
-  if(!document.hidden)repbookSounds.bell();
-  if(worker?.active&&key===deviceKey()&&enabled())await worker.showNotification('Repbook',{body:'You have new activity. Tap the bell to see it.',tag:'repbook-activity'});
- }catch{/* In-app alerts remain available. */}
+function showDeviceSettings(){
+ const dlg=openDialog('<h2>Device notifications</h2><p role="status" data-device-status></p><button type="button" class="btn-outline" data-device-toggle hidden></button><button type="button" class="btn-outline" data-vs="test-alert-sound">Test sound</button>','Device notifications');
+ deviceControls(dlg);
 }
-function showAlerts(){
- const rows=activityAlerts(),read=readAlertKeys();
- const list=rows.map(row=>{
-  if(row.matchId)return `<p><button class="btn-outline" data-vs="tag-match" data-id="${esc(row.matchId)}">${esc(row.message)}${read.has(row.key)?'':' · New'}</button></p>`;
-  if(!row.actor)return '<p>'+esc(row.message)+(read.has(row.key)?'':' · New')+'</p>';
-  const label=esc(member(row.actor).name)+' '+esc(row.message)+(read.has(row.key)?'':' · New');
-  return row.id?`<p><button class="btn-outline" data-vs="view-reel" data-id="${esc(row.id)}">${label}</button></p>`:
-   `<p><a class="btn-outline" href="#/repbook/member/${esc(row.actor)}">${label}</a></p>`;
- }).join('');
- const alertsDialog=openDialog('<h2>Notifications</h2><p role="status" data-device-status></p><button type="button" class="btn-outline" data-device-toggle hidden></button>'+(list||'<p>No notifications yet.</p>'),'Notifications');
- const test=document.createElement('button');
- test.type='button';test.className='btn-outline';test.textContent='Test sound';
- test.onclick=repbookSounds.test;
- alertsDialog.querySelector('h2').after(test);
- deviceControls(alertsDialog);
- try{localStorage.setItem('repbook-alerts/'+community.identity(),JSON.stringify(rows.map(row=>row.key)))}catch{}
- document.querySelector('[data-vs="alerts"]').outerHTML=alertsButton();
-}
-const intro=()=>`<header class="vs-heading rep-header rep-top"><a href="#/" class="rep-brand" aria-label="RAVN South home"><img src="./assets/ravn-angular-logo.png" alt="RAVN South"></a><h1>${path()==='/repbook/challenges'?'ARENA':'REPBOOK'}</h1><div class="rep-header-actions"><a class="rep-glass" href="#/home" aria-label="Ravnsouth home" title="Home">${icon('feed')}</a><button type="button" class="rep-glass" data-vs="logout" aria-label="Log out" title="Log out"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H4v16h6m5-12 4 4-4 4m-7-4h11"/></svg></button>${alertsButton()}<a class="rep-glass rep-ai-link" href="#/ai-coaching" aria-label="AI coaching with Jack and Jill"><img src="./assets/repbook-ai.svg" width="36" height="36" alt=""></a>${window.repbookMessenger.navLink()}</div></header>${navBar()}`;
+window.ravnDeviceNotificationsEnabled=enabled;
+const intro=()=>`<header class="vs-heading rep-header rep-top"><a href="#/" class="rep-brand" aria-label="RAVN South home"><img src="./assets/ravn-angular-logo.png" alt="RAVN South"></a><h1>${path()==='/repbook/challenges'?'ARENA':'REPBOOK'}</h1><div class="rep-header-actions"><a class="rep-glass" href="#/home" aria-label="Ravnsouth home" title="Home">${icon('feed')}</a><button type="button" class="rep-glass" data-vs="logout" aria-label="Log out" title="Log out"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H4v16h6m5-12 4 4-4 4m-7-4h11"/></svg></button><a class="rep-glass rep-ai-link" href="#/ai-coaching" aria-label="AI coaching with Jack and Jill"><img src="./assets/repbook-ai.svg" width="36" height="36" alt=""></a>${window.repbookMessenger.navLink()}</div></header>${navBar()}`;
 const wrap=body=>`<section class="section repbook-section"><div class="wrap vs-shell">${intro()}<input id="vs-photo" type="file" accept="image/*" hidden aria-label="Choose profile picture">${body}</div></section>`;
 window.ravnArenaProfile = () => ({name:s.name,bio:data.bio,picture:profilePhotoWithLevel(photoButton('vs-large'))});
 window.ravnArenaUpload = kind => composer('reel', null, kind);
@@ -519,6 +473,7 @@ function isVideoMedia(item){
  return item.mime ? item.mime.startsWith('video/') : item.type==='reel';
 }
 function previewTile(item,label) {
+ const activitySection=item.arenaMode==='tag'?'tag':item.arenaMode==='reel'?'reel_challenge':item.type==='story'?'story':item.type==='reel'?'reels':'feed';
  const attrs=`class="rep-story-cover" data-media="${esc(item.media)}" aria-hidden="true"`;
  const video=isVideoMedia(item);
  const cover=!item.media?'':video && item.type==='reel'
@@ -526,8 +481,8 @@ function previewTile(item,label) {
   :video
   ? `<img ${attrs} alt="" data-story-preview="${item.type}" hidden><small data-preview-status>Loading preview…</small>`
   : `<img ${attrs} alt="">`;
- return `<button type="button" class="vs-story rep-own-story rep-media-stage" data-effect-filter="${editor.clean(item.effects).filter}" data-vs="${item.type==='story'?'story':'view-reel'}" data-kind="${item.type}" data-id="${esc(item.id)}" aria-label="Open ${esc(label)}">
-  ${cover}${editor.overlay(item.effects)}<strong>${esc(label)}</strong>${item.media?'':`<small>${window.ravnEmoji.render(item.text,esc)}</small>`}</button>`;
+ return `<button type="button" class="vs-story rep-own-story rep-media-stage ravn-count-host" data-effect-filter="${editor.clean(item.effects).filter}" data-vs="${item.type==='story'?'story':'view-reel'}" data-kind="${item.type}" data-id="${esc(item.id)}" aria-label="Open ${esc(label)}">
+  ${cover}${editor.overlay(item.effects)}<strong>${esc(label)}</strong>${window.ravnBell?.badge(activitySection,item.id)||''}${item.media?'':`<small>${window.ravnEmoji.render(item.text,esc)}</small>`}</button>`;
 }
 function authorGroups(items){
  const groups=new Map();
@@ -576,9 +531,10 @@ function manageMedia(kind){const items=kind==='story'?activeStories():data.posts
 function tagChallengeFist(match){
  return `<button type="button" class="rep-tag-fist" data-vs="tag-match" data-id="${esc(match.challenge_id)}" aria-label="View Tag Challenge" title="View Tag Challenge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21v-5l-2.1-2.8a3 3 0 0 1-.6-1.8V7.5a1.5 1.5 0 0 1 3 0V5a1.5 1.5 0 0 1 3 0V3.8a1.5 1.5 0 0 1 3 0V5a1.5 1.5 0 0 1 3 0v1.8a1.5 1.5 0 0 1 3 0v4.5a4.5 4.5 0 0 1-1.2 3l-2.1 2.1V21Z"/><path d="M8.3 7.5V10m3-5V9m3-4v3.5m3-1.7v2.3M5.5 10.5l4.4-1.4a2 2 0 0 1 1.3 3.7l-1.5.6"/></svg></button>`;
 }
-function openMediaViewer(item, feedItems=null){
+function openMediaViewer(item, feedItems=null, notification=false){
  const {id,type}=item;
  if(!mediaAvailable(item))return;
+ if(!notification)void window.ravnBell?.markTarget(item.id);
  const caption=type==='post'?postBodyText(item):item.text;
  const tagViewer=type==='reel'&&item.arenaMode==='tag';
  const tagMatch=tagViewer?tagMatches.get(item.reply||id):null;
@@ -1204,7 +1160,7 @@ window.addEventListener('hashchange',()=>{
 });
 setInterval(refreshMemberPresence,15000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshMemberPresence()});
-function editProfile(){const posts=data.posts.filter(item=>item.author==='me');openDialog(`<form id="vs-profile" class="card"><h3>Edit profile</h3><button type="button" class="btn-outline" data-vs="choose-photo">Change profile picture</button>${posts.some(item=>item.type==='reel')?'<button type="button" class="btn-outline" data-vs="manage-reels">Manage reels</button>':''}${activeStories().length?'<button type="button" class="btn-outline" data-vs="manage-stories">Manage stories</button>':''}<label class="field"><span>Display name</span><input name="displayName" maxlength="45" required minlength="2" value="${esc(s.name)}"></label><label class="field"><span>My Bio</span><textarea name="bio" maxlength="300" rows="3">${esc(data.bio)}</textarea></label><label class="field"><span>Profile visibility preference</span><select name="visibility"><option value="members" ${s.visibility==='members'?'selected':''}>Members</option><option value="private" ${s.visibility==='private'?'selected':''}>Private</option></select></label><p class="mini">A private profile hides your name and bio from the member directory.</p><div class="vs-actions"><button class="btn" type="submit">Save changes</button><button class="btn-outline" type="button" data-logout>Log out</button>${profilePath?'<button class="btn-soft" type="button" data-vs="remove-photo">Remove photo</button>':''}</div><button type="button" class="btn-outline" data-vs="delete-account">Delete account</button><p id="vs-save-status" role="status"></p></form>`,"Edit profile")}
+function editProfile(){const posts=data.posts.filter(item=>item.author==='me');openDialog(`<form id="vs-profile" class="card"><h3>Edit profile</h3><button type="button" class="btn-outline" data-vs="device-settings">Device notifications</button><button type="button" class="btn-outline" data-vs="choose-photo">Change profile picture</button>${posts.some(item=>item.type==='reel')?'<button type="button" class="btn-outline" data-vs="manage-reels">Manage reels</button>':''}${activeStories().length?'<button type="button" class="btn-outline" data-vs="manage-stories">Manage stories</button>':''}<label class="field"><span>Display name</span><input name="displayName" maxlength="45" required minlength="2" value="${esc(s.name)}"></label><label class="field"><span>My Bio</span><textarea name="bio" maxlength="300" rows="3">${esc(data.bio)}</textarea></label><label class="field"><span>Profile visibility preference</span><select name="visibility"><option value="members" ${s.visibility==='members'?'selected':''}>Members</option><option value="private" ${s.visibility==='private'?'selected':''}>Private</option></select></label><p class="mini">A private profile hides your name and bio from the member directory.</p><div class="vs-actions"><button class="btn" type="submit">Save changes</button><button class="btn-outline" type="button" data-logout>Log out</button>${profilePath?'<button class="btn-soft" type="button" data-vs="remove-photo">Remove photo</button>':''}</div><button type="button" class="btn-outline" data-vs="delete-account">Delete account</button><p id="vs-save-status" role="status"></p></form>`,"Edit profile")}
 function ownerPanel(){
  const stats=community.ownerOverview();
  if(!stats)return '';
@@ -1442,6 +1398,56 @@ render=function(){
  if(custom!==null)document.querySelector('main.page').innerHTML=pageBack(shared?.home||backFallback(p))+custom;
  if(shared)document.title='ravnsouth · Shared '+shared.type;
  hydrate();
+};
+window.ravnOpenActivityNotification=async (account,row)=>{
+ const valid=id=>typeof id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+ const current=()=>s.joined&&window.ravnMemberReadyAccount===account&&community.identity()===account;
+ if(!current()||!valid(row.serverId))return false;
+ const go=route=>{if(!current())return false;if(path()===route)render();else navto(route);return current()&&path()===route};
+ const target=row.targetId,category=row.category;
+ const unavailable=()=>{if(current())toast('This notification is no longer available.');return false};
+ if(category==='follow'){
+  if(!valid(row.actor)||target!==row.actor||!people.some(person=>person.id===target))return unavailable();
+  return go('/repbook/member/'+target);
+ }
+ if(['tag_invite','tag_response','tag_result'].includes(category)){
+  if(!valid(target))return unavailable();
+  const match=tagMatches.get(target);
+  if(!match||![match.creator_id,match.challenger_id].includes(account))return unavailable();
+  if(!go('/repbook/challenges'))return false;
+  openDialog('<h2>Tag Challenge</h2>'+tagCard(match),'Tag Challenge').querySelectorAll('[data-media]').forEach(loadTile);
+  return true;
+ }
+ if(category==='award')return go('/repbook/achievements');
+ if(category==='expiry'){
+  const result=expiryAlerts.find(a=>a.key==='expiry/'+target);
+  if(!valid(target)||!result)return unavailable();
+  if(!go('/profile'))return false;
+  openDialog('<h2>Content expiry</h2><p>'+esc(result.message)+'</p>','Content expiry');return true;
+ }
+ if(category==='wings'||category==='wings_response'||category==='wings_invite'){
+  if(!valid(target))return unavailable();
+  const invite=category==='wings_invite'?String(row.key||'').match(/^wing-invite\/([0-9a-f-]{36})$/i)?.[1]:null;
+  if(category==='wings_invite'&&!valid(invite))return unavailable();
+  return window.repbookMessenger.openActivityNotification(account,target,invite);
+ }
+ if(!['feed','reel','story','mention','rep','comment','reply','challenge'].includes(category)||!valid(target))return unavailable();
+ const item=[...data.posts,...data.stories].find(x=>x.id===target&&mediaAvailable(x));
+ if(!item)return unavailable();
+ if(category==='feed'&&item.type!=='post'||category==='story'&&item.type!=='story'||category==='reel'&&(item.type!=='reel'||item.arenaMode)||category==='challenge'&&!item.arenaMode)return unavailable();
+ const section=shareSection(item);if(!section)return unavailable();
+ const comment=['comment','reply'].includes(category)?String(row.key||'').match(/^(?:comment|reply)\/([0-9a-f-]{36})$/i)?.[1]:null;
+ if(['comment','reply'].includes(category)&&(!valid(comment)||!data.storyComments[target]?.some(c=>c.id===comment)))return unavailable();
+ if(!go('/repbook/'+section+'/'+target))return false;
+ if(comment){
+  const opener=[...document.querySelectorAll('[data-vs="comment"]')].find(el=>el.dataset.id===target);
+  if(!opener)return unavailable();
+  openCommentSheet(item,opener);
+  const selected=[...document.querySelectorAll('.rep-comment-sheet[open] [data-comment-id]')].find(el=>el.dataset.commentId===comment);
+  if(!selected)return unavailable();
+  selected.tabIndex=-1;selected.focus({preventScroll:true});selected.scrollIntoView({block:'center'});
+ }else if(item.type!=='post')openMediaViewer(item,[item],true);
+ return true;
 };
 function openDialog(html,label){document.querySelector('#vs-dialog')?.remove();const d=document.createElement('dialog');d.id='vs-dialog';d.className='vs-dialog';d.setAttribute('aria-label',label);d.innerHTML=`<button class="vs-close" type="button" aria-label="Close" data-vs="close">×</button>${html}`;document.body.append(d);d.addEventListener('close',()=>{if(!document.querySelector('#vs-dialog')||document.querySelector('#vs-dialog')===d){pending=null}d.remove()});d.addEventListener('click',event=>{if(event.target.closest('a[href^="#/repbook/member/"],.rep-tag-profile[href="#/profile"]'))d.close()});d.showModal();return d}
 const postColours=['Default','Plum','Slate','Midnight'];
@@ -1881,7 +1887,8 @@ document.addEventListener('click',async e=>{
    }finally{b.disabled=false}
    return;
   }
-  if(action==='alerts'){showAlerts();return}
+  if(action==='device-settings'){showDeviceSettings();return}
+  if(action==='test-alert-sound'){repbookSounds.test();return}
   if(action==='analytics'){await showAnalytics();return}
   if(action==='follow'||action==='like'){
    if(b.disabled)return;b.disabled=true;
@@ -1931,6 +1938,7 @@ document.addEventListener('click',async e=>{
    hydrate();
   }else if(action==='tag-match'){
    const match=tagMatches.get(id);
+   if(match)void window.ravnBell?.markTarget(match.challenge_id,'tag');
    if(match)openDialog('<h2>Tag Challenge</h2>'+tagCard(match),'Tag Challenge').querySelectorAll('[data-media]').forEach(loadTile);
   }else if(action==='tag-existing'){
    const options=people.map(person=>`<option value="${esc(person.id)}">${esc(person.name)}</option>`).join('');
@@ -2009,8 +2017,7 @@ let refreshing=false;
 async function updateFeed(){
  if(window.repbookMessenger.isRoute()||refreshing||document.hidden||!s.joined||(!path().startsWith('/repbook')&&path()!=='/profile')||document.querySelector('dialog[open],form :focus'))return;
  refreshing=true;try{
- const key=deviceKey(),previous=enabled()?new Set(activityAlerts().map(row=>row.key)):null;
- await window.loadCommunity();void notifyActivity(previous,key);
+ await window.loadCommunity();void window.ravnBell?.refresh();
  if(path()==='/repbook/members'&&document.getElementById('rep-people-results'))refreshPeopleResults();
  else if(!onJournal()&&!document.querySelector('dialog[open],form :focus'))render()}catch{}finally{refreshing=false}
 }
