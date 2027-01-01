@@ -90,7 +90,7 @@
   async function session(user){
     if(!awaitingConfirmation && user?.id===account?.id && ready && !issue)return;
     const ticket=++generation;
-    account=null;awaitingConfirmation=null;ready=false;issue='';community.clear();premiumSandbox.reset();memberBilling.reset();
+    account=null;awaitingConfirmation=null;ready=false;issue='';window.ravnMemberReadyAccount=null;community.clear();window.dispatchEvent(new Event('ravn:member-cleared'));premiumSandbox.reset();memberBilling.reset();
     s=structuredClone(defaults);render();
     try{
       if(user && user.user_metadata?.age_16_plus_declared!==true){
@@ -115,7 +115,7 @@
       if(account){verificationEmail='';verificationMessage='';resendAvailableAt=0;}
       if(account && !recovering && (['/signup','/login','/verify-email'].includes(path())||!location.hash.startsWith('#/')))navto(destination);
     }catch(e){if(ticket===generation)issue=e.message}
-    if(ticket===generation){render();if(account)void (premiumSandbox.enabled()?premiumSandbox:memberBilling).refresh()}
+    if(ticket===generation){render();if(account){if(!recovering){window.ravnMemberReadyAccount=account.id;window.dispatchEvent(new Event('ravn:member-ready'))}void (premiumSandbox.enabled()?premiumSandbox:memberBilling).refresh()}}
   }
   save=()=>{if(account)localStorage.setItem('ravn-member-'+account.id,JSON.stringify(s))};
   document.addEventListener('click',async event=>{
@@ -158,7 +158,7 @@
           const {error}=await community.client.auth.updateUser({password});
           if(error)throw error;
           recovering=false;
-          navto('/repbook');render();toast('Password updated');
+          navto('/repbook');render();if(account){window.ravnMemberReadyAccount=account.id;window.dispatchEvent(new Event('ravn:member-ready'))}toast('Password updated');
         }
       }catch(error){status.textContent=error.message}finally{button.disabled=false}
       return;
@@ -229,7 +229,7 @@
   });
   render();
   community.recordReferralOpen().catch(error=>console.warn('Challenge link open failed',error.message));
-  community.client.auth.onAuthStateChange((event,sessionData)=>{if(event==='PASSWORD_RECOVERY')recovering=true;
+  community.client.auth.onAuthStateChange((event,sessionData)=>{if(event==='PASSWORD_RECOVERY'){recovering=true;window.ravnMemberReadyAccount=null;window.dispatchEvent(new Event('ravn:member-cleared'));}
     if(!sessionData && event==='SIGNED_OUT')recovering=false;
     setTimeout(()=>session(sessionData?.user),0)});
 })();

@@ -5,7 +5,8 @@ const fs=require('node:fs');
 const path=require('node:path');
 const root=process.argv[2]||path.join(__dirname,'..');
 const source=fs.readFileSync(path.join(root,'ui-patch-v3.js'),'utf8');
-const baseline=JSON.parse(fs.readFileSync(path.join(root,'ui-patch-v3.json'),'utf8'));
+const liveConfig=JSON.parse(fs.readFileSync(path.join(root,'ui-patch-v3.json'),'utf8'));
+const baseline={...liveConfig,artwork:{},web:{...liveConfig.web,icons:{}},ios:{...liveConfig.ios,icons:{}},android:{...liveConfig.android,icons:{}}};
 const defaults={"tagSpacing":"standard","tagFist":"standard","tagGlass":"standard","counterTone":"standard","glassTone":"standard","peopleSpacing":"standard","reelControls":"standard","feedText":"standard","bubbleShell":"standard","bubbleShape":"standard","badgeSize":"standard","cardCorners":"standard","cardRim":"standard","presenceGlow":"standard","feedSpacing":"standard","mediaCorners":"standard","journalShortcut":"standard","icons":{}};
 const attrs=s=>({'data-ravn-tag-spacing':s.tagSpacing,'data-ravn-tag-fist':s.tagFist,'data-ravn-tag-glass':s.tagGlass,'data-ravn-counter-tone':s.counterTone,'data-ravn-glass-tone':s.glassTone,'data-ravn-people-spacing':s.peopleSpacing,'data-ravn-reel-controls':s.reelControls,'data-ravn-feed-text':s.feedText,'data-ravn-bubble-shell':s.bubbleShell,'data-ravn-bubble-shape':s.bubbleShape,'data-ravn-badge-size':s.badgeSize,'data-ravn-card-corners':s.cardCorners,'data-ravn-card-rim':s.cardRim,'data-ravn-presence-glow':s.presenceGlow,'data-ravn-feed-spacing':s.feedSpacing,'data-ravn-media-corners':s.mediaCorners,'data-ravn-journal-shortcut':s.journalShortcut});
 const patched={"tagSpacing":"compact","tagFist":"large","tagGlass":"soft","counterTone":"muted","glassTone":"soft","peopleSpacing":"compact","reelControls":"compact","feedText":"large","bubbleShell":"flat","bubbleShape":"rounded","badgeSize":"large","cardCorners":"square","cardRim":"soft","presenceGlow":"soft","feedSpacing":"compact","mediaCorners":"square","journalShortcut":"hidden","icons":{}};
@@ -26,7 +27,7 @@ function start(platform,payload,options={}) {
    }
  }:undefined;
  const ctx={document:doc,window:{Capacitor:native,addEventListener:(name,fn)=>{events[name]=fn}},
-  Date:{now:()=>now},URL,AbortSignal,atob,Uint8Array,DataView,setTimeout,clearTimeout,Image:class {set src(value){this.naturalWidth=this.naturalHeight=32;queueMicrotask(()=>options.decodeFails?this.onerror?.():this.onload?.());}},setInterval:fn=>{events.interval=fn},
+  Date:{now:()=>now},URL,AbortSignal,atob,Uint8Array,DataView,setTimeout,clearTimeout,Image:class {set src(value){const png=Buffer.from(value.split(',')[1],'base64');this.naturalWidth=png.readUInt32BE(16);this.naturalHeight=png.readUInt32BE(20);queueMicrotask(()=>options.decodeFails?this.onerror?.():this.onload?.());}},setInterval:fn=>{events.interval=fn},
   fetch:async(url,opts)=>{
     assert.match(url,/^\/ui-patch-v3\.json\?t=\d+$/);assert.equal(opts.credentials,'omit');
     assert.equal(opts.redirect,'error');assert.equal(opts.cache,'no-store');
@@ -90,4 +91,9 @@ test('reject SVG, unknown slots, missing assets, unknown keys, unsafe IDs and ov
 test('decoded image failure leaves the original icon',async()=>{
  const x=start('ios',{...baseline,artwork:{'new-tag':samplePng},ios:{...baseline.ios,icons:{tag:'new-tag'}}},{decodeFails:true});
  await tick();await tick();assert.deepEqual(x.applied,attrs(defaults));assert.deepEqual(x.styles,{});
+});
+
+test('live approved raven artwork changes the web feed slot only',async()=>{
+ const x=start('web',liveConfig),i=start('ios',liveConfig),a=start('android',liveConfig);await tick();await tick();
+ assert.equal(x.applied['data-ravn-icon-feed'],'custom');assert.equal(i.applied['data-ravn-icon-feed'],undefined);assert.equal(a.applied['data-ravn-icon-feed'],undefined);
 });

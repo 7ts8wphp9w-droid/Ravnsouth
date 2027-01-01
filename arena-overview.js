@@ -1,6 +1,6 @@
 (() => {
 const play='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 11 7-11 7Z"/></svg>';
-const circle=(type,label,icon)=>`<button type="button" class="arena-upload" data-arena-upload="new" data-kind="${type}" aria-label="Upload ${label.toLowerCase()}"><span class="arena-circle">${icon}</span><strong>${label}</strong><small>Tap to upload</small></button>`;
+const circle=(type,label,icon)=>`<button type="button" class="arena-upload" data-arena-upload="new" data-kind="${type}" aria-label="Upload ${label.toLowerCase()}"><span class="arena-circle ravn-count-host">${icon}${window.ravnBell.badge(type==='tag'?'tag':'reel_challenge')}</span><strong>${label}</strong><small>Tap to upload</small></button>`;
 function memberAchievements(includeInput=true) {
  const profile = window.ravnArenaProfile?.() || {
   name: s.name,
