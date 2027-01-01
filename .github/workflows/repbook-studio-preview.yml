@@ -1,0 +1,29 @@
+name: Repbook Studio preview tests
+on:
+  push:
+    branches: [feature/repbook-studio]
+  pull_request:
+    branches: [main]
+    paths: ['studio-engine.js','repbook-studio.js','repbook-studio.css','tests/repbook-studio-*.cjs','vault-social.3ef5f6b6.js','index.html','.github/workflows/repbook-studio-preview.yml']
+permissions:
+  contents: read
+jobs:
+  studio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          node --check studio-engine.js
+          node --check repbook-studio.js
+          node --check vault-social.3ef5f6b6.js
+          node --test tests/repbook-studio-unit.cjs
+          npm install --no-save --package-lock=false playwright@1.58.2
+          npx playwright install --with-deps chromium
+          node tests/repbook-studio-browser.cjs
+          node tests/tag-challenge-layout.cjs
+          node tests/tag-profile-bubbles.cjs
+          node tests/tag-people-bubbles.cjs

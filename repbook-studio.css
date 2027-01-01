@@ -1,0 +1,72 @@
+/* Self-contained Studio UI. Existing Repbook styling is untouched outside these classes. */
+.rep-studio-launch { width:100%; display:flex; align-items:center; gap:12px; padding:13px 15px; border:1px solid #9672c05e; border-radius:18px; background:linear-gradient(125deg,#251a3a,#171020); color:#f2eaff; text-align:left; cursor:pointer; margin:8px 0; }
+.rep-studio-launch[hidden],.rep-studio [hidden] {display:none!important}
+.rep-studio-launch svg {width:29px;height:29px;flex:none;color:#bba0ed}
+.rep-studio-launch strong,.rep-studio-launch small {display:block}
+.rep-studio-launch strong {font-size:14px;font-weight:700}
+.rep-studio-launch small {font-size:12px;color:#c0accf;margin-top:3px}
+.rep-studio-launch .rs-launch-arrow {margin-left:auto;font-size:27px;color:#c0a6f1}
+.rep-studio {--rs-text:#f2ebff;--rs-muted:#baaccb;--rs-accent:#b897ef;--rs-border:#8065a143;--rs-card:#1b1427; box-sizing:border-box; margin:auto; padding:0; width:min(100% - 24px,960px); height:min(94dvh,900px); max-width:960px; max-height:94dvh; overflow:hidden; border:1px solid #8c6abf70; border-radius:24px; background:#100c18; color:var(--rs-text); font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; box-shadow:0 16px 80px #000b; }
+.rep-studio::backdrop {background:#040208c9;backdrop-filter:blur(7px)}
+.rep-studio *, .rep-studio *::before,.rep-studio *::after {box-sizing:border-box}
+.rep-studio .rs-header {height:74px; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 20px; background:linear-gradient(125deg,#21162e,#120d1a); border-bottom:1px solid var(--rs-border); }
+.rep-studio .rs-header>div {flex:1;line-height:1}
+.rep-studio .rs-header>div>span {font-size:9px;font-weight:800;letter-spacing:2.4px;color:var(--rs-accent)}
+.rep-studio h2 {margin:3px 0 0;font-size:25px;line-height:1;letter-spacing:-.5px;color:var(--rs-text)}
+.rep-studio .rs-icon {display:grid;place-items:center;width:42px;height:42px;border:1px solid var(--rs-border);border-radius:50%;background:#ffffff09;color:var(--rs-text);font-size:25px;cursor:pointer}
+.rep-studio .rs-primary,.rep-studio .rs-secondary {display:inline-flex;justify-content:center;align-items:center;gap:7px;padding:10px 14px;min-height:40px;white-space:nowrap;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.rep-studio .rs-primary {border:1px solid #c3a8fb66;border-radius:99px;color:#120b25;background:linear-gradient(135deg,#dbc2ff,#a784e7)}
+.rep-studio .rs-secondary {border:1px solid var(--rs-border);border-radius:11px;background:#ffffff09;color:var(--rs-text)}
+.rep-studio button:disabled,.rep-studio input:disabled,.rep-studio select:disabled {opacity:.45;cursor:not-allowed}
+.rep-studio :focus-visible,.rep-studio-launch:focus-visible {outline:2px solid #d3bdff;outline-offset:3px}
+.rep-studio .rs-body {height:calc(100% - 74px);overflow:auto;display:grid;grid-template-columns:minmax(260px,1fr) minmax(290px,1fr);gap:20px;padding:20px;align-items:start}
+.rep-studio .rs-visual {position:sticky;top:0;min-width:0}
+.rep-studio .rs-portrait {position:relative;aspect-ratio:9/16;max-height:none;height:auto;width:min(100%,309px,33.75dvh);margin:auto;overflow:hidden;background:#0a0710;border:1px solid #9672c05e;border-radius:18px;box-shadow:0 8px 35px #0008}
+.rep-studio canvas {width:100%;height:100%;display:block;object-fit:contain}
+.rep-studio .rs-empty {position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:20px;background:radial-gradient(ellipse at center,#37234f,#100c18 70%);color:var(--rs-muted)}
+.rep-studio .rs-empty svg {width:52px;height:52px;color:var(--rs-accent);margin-bottom:8px}
+.rep-studio .rs-empty strong {font-size:15px;color:var(--rs-text)}
+.rep-studio .rs-empty span {font-size:12px;max-width:190px;line-height:1.5}
+.rep-studio .rs-play {display:grid;grid-template-columns:40px 1fr auto;gap:10px;align-items:center;margin:16px 0 8px}
+.rep-studio .rs-play-button {display:grid;place-items:center;border:1px solid var(--rs-border);border-radius:50%;width:40px;height:40px;background:#38244c;color:var(--rs-text);cursor:pointer}
+.rep-studio .rs-play output {font-size:11px;white-space:nowrap;color:var(--rs-muted);font-variant-numeric:tabular-nums}
+.rep-studio input[type=range] {width:100%;accent-color:var(--rs-accent);min-width:0}
+.rep-studio .rs-status {font-size:12px;line-height:1.4;min-height:1.4em;color:var(--rs-muted);margin:8px 0;overflow-wrap:anywhere}
+.rep-studio .rs-status[data-error=true] {color:#ffb5c8}
+.rep-studio .rs-export-progress {display:flex;gap:12px;align-items:center}
+.rep-studio progress {min-width:0;flex:1;accent-color:var(--rs-accent)}
+.rep-studio .rs-panels {display:grid;gap:12px;min-width:0}
+.rep-studio .rs-section {background:var(--rs-card);border:1px solid var(--rs-border);border-radius:16px;display:grid;gap:12px;padding:15px;min-width:0}
+.rep-studio h3 {margin:0;color:var(--rs-text);font-size:16px;letter-spacing:-.2px}
+.rep-studio .rs-section-head {display:flex;align-items:center;justify-content:space-between;gap:10px}
+.rep-studio .rs-file {position:relative;overflow:hidden}
+.rep-studio .rs-file input {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.rep-studio .rs-file:focus-within {outline:2px solid var(--rs-accent)}
+.rep-studio label {display:grid;gap:6px;font-size:12px;color:var(--rs-muted);min-width:0}
+.rep-studio input[type=number],.rep-studio select,.rep-studio textarea {display:block;width:100%;min-width:0;border:1px solid var(--rs-border);border-radius:9px;padding:9px 10px;background:#100c18;color:var(--rs-text);font:inherit;font-size:14px;}
+.rep-studio textarea {resize:vertical;min-height:65px}
+.rep-studio .rs-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.rep-studio .rs-clip-list {display:grid;gap:9px}
+.rep-studio .rs-clip {display:grid;grid-template-columns:35px minmax(0,1fr) auto;gap:9px;align-items:center;border:1px solid #9672c033;border-radius:12px;background:#120d1c;padding:10px;}
+.rep-studio .rs-clip-kind {width:35px;height:35px;border-radius:9px;background:#38244c;display:grid;place-items:center;color:#e4d3ff}
+.rep-studio .rs-clip-details {min-width:0}
+.rep-studio .rs-clip-details strong,.rep-studio .rs-clip-details small {display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;font-size:12px}
+.rep-studio .rs-clip-details small {font-size:10px;color:var(--rs-muted);margin-top:3px}
+.rep-studio .rs-clip-tools {display:flex;gap:4px}
+.rep-studio .rs-clip-tools button {width:27px;height:30px;border:1px solid var(--rs-border);border-radius:7px;background:#fff1;color:var(--rs-text);cursor:pointer}
+.rep-studio .rs-trim {grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.rep-studio .rs-autocut {display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end}
+.rep-studio .rs-autocut-button {background:linear-gradient(135deg,#422866,#2d1e43);color:#e6d5ff}
+.rep-studio .rs-music {border-top:1px solid var(--rs-border);padding-top:12px;display:grid;gap:10px}
+.rep-studio .rs-music p {font-size:12px;line-height:1.4;color:var(--rs-muted);margin:0;overflow-wrap:anywhere}
+.rep-studio .rs-rights {display:flex;align-items:flex-start;gap:8px;line-height:1.45}
+.rep-studio .rs-rights input {accent-color:var(--rs-accent);width:18px;height:18px;flex:none;margin:0}
+.rep-studio audio {width:100%;height:38px}
+@media(max-width:700px) {
+ .rep-studio {margin:0;width:100%;height:100dvh;max-width:100%;max-height:100dvh;border-radius:0;border:0}
+ .rep-studio .rs-header {height:calc(66px + env(safe-area-inset-top));padding:calc(8px + env(safe-area-inset-top)) 14px 8px}
+ .rep-studio .rs-body {height:calc(100% - 66px - env(safe-area-inset-top));display:flex;flex-direction:column;gap:12px;padding:12px 14px calc(22px + env(safe-area-inset-bottom))}
+ .rep-studio .rs-visual {position:static;width:100%}
+ .rep-studio .rs-panels {width:100%}
+ .rep-studio .rs-portrait {height:auto;max-height:none;width:min(100%,230px,33.75dvh);max-width:100%}
+}
