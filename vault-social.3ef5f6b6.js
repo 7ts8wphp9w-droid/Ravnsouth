@@ -1545,6 +1545,7 @@ function composer(kind='post', existing=null, arenaMode=null, responseTo=null) {
   dialog.classList.add('rep-editor');
   const form=dialog.querySelector('form');
   editor.bind(form);
+  window.repbookStudio?.attach(form,file=>acceptComposerMedia(form.querySelector('#vs-upload'),file,true));
   bindMentions(dialog);
   const input=form.querySelector('#vs-text');
   const updateDraft=window.ravnEmoji.bindDraft(input,esc,value=>renderCommentText(value,true),value=>value.split(feelingEmojiPattern).length>1);
@@ -1812,20 +1813,27 @@ function showPhotoCrop(img){
  };
  draw();
 }
-document.addEventListener('change',async e=>{if(e.target.id==='vs-kind'){const dialog=e.target.closest('dialog');const title='Create '+e.target.value;dialog.querySelector('h2').textContent=title;dialog.setAttribute('aria-label',title)}if(e.target.id==='vs-upload'){
-const version=++uploadVersion;pending=null;uploadChecking=true;
-const input=e.target,error=document.getElementById('vs-error'),preview=document.getElementById('vs-media-preview'),form=input.closest('form'),button=form.querySelector('[type=submit]');
-preview.replaceChildren();error.textContent='Checking file…';button.disabled=true;
+async function acceptComposerMedia(input,source,preserveDraft=false){
+const form=input?.closest('form');
+if(!form?.isConnected)return false;
+const version=++uploadVersion,previous=pending;
+const error=form.querySelector('#vs-error'),preview=form.querySelector('#vs-media-preview'),button=form.querySelector('[type=submit]');
+if(!preserveDraft){pending=null;preview.replaceChildren()}
+uploadChecking=true;error.textContent='Checking file…';button.disabled=true;
 try{
-if(form.dataset.arenaMode&&input.files[0]?.type.startsWith('image/'))throw Error('Challenges require a video. Choose a video from your library.');
-const file=await validateFile(input.files[0],form.querySelector('#vs-kind').value);if(version!==uploadVersion||!input.isConnected)return;
-pending=file;error.textContent='';
+if(form.dataset.arenaMode&&source?.type.startsWith('image/'))throw Error('Challenges require a video. Choose a video from your library.');
+const file=await validateFile(source,form.querySelector('#vs-kind').value);if(version!==uploadVersion||!input.isConnected)return false;
 const el=document.createElement(file.type.startsWith('video/')?'video':'img'),url=URL.createObjectURL(file);
-el.src=url;el.className='vs-upload-preview';if(el.tagName==='VIDEO'){el.controls=true;el.playsInline=true}const stage=document.createElement('div');stage.className='rep-media-stage';stage.append(el);preview.append(stage);editor.sync(form);
-document.getElementById('vs-dialog').addEventListener('close',()=>URL.revokeObjectURL(url),{once:true});
-}catch(err){if(version===uploadVersion&&input.isConnected)error.textContent=err.message}
+el.src=url;el.className='vs-upload-preview';if(el.tagName==='VIDEO'){el.controls=true;el.playsInline=true}const stage=document.createElement('div');stage.className='rep-media-stage';stage.append(el);
+if(preserveDraft)input.value='';
+if(preview.dataset.localPreviewUrl)URL.revokeObjectURL(preview.dataset.localPreviewUrl);
+preview.dataset.localPreviewUrl=url;pending=file;error.textContent='';preview.replaceChildren(stage);editor.sync(form);
+form.closest('dialog')?.addEventListener('close',()=>URL.revokeObjectURL(url),{once:true});
+return true;
+}catch(err){if(version===uploadVersion&&input.isConnected){if(preserveDraft)pending=previous;error.textContent=err.message}return false}
 finally{if(version===uploadVersion){uploadChecking=false;if(button.isConnected)button.disabled=false}}
-}if(e.target.id==='vs-photo'){const file=e.target.files[0];if(!file)return;try{if(!file.type.startsWith('image/'))throw Error('Choose a JPG, PNG or WebP photo.');await validateFile(file);const url=URL.createObjectURL(file),img=new Image();await new Promise((r,j)=>{img.onload=r;img.onerror=j;img.src=url});URL.revokeObjectURL(url);showPhotoCrop(img)}catch(err){toast(err.message||'Could not open that picture.')}}});
+}
+document.addEventListener('change',async e=>{if(e.target.id==='vs-kind'){const dialog=e.target.closest('dialog');const title='Create '+e.target.value;dialog.querySelector('h2').textContent=title;dialog.setAttribute('aria-label',title)}if(e.target.id==='vs-upload')await acceptComposerMedia(e.target,e.target.files[0]);if(e.target.id==='vs-photo'){const file=e.target.files[0];if(!file)return;try{if(!file.type.startsWith('image/'))throw Error('Choose a JPG, PNG or WebP photo.');await validateFile(file);const url=URL.createObjectURL(file),img=new Image();await new Promise((r,j)=>{img.onload=r;img.onerror=j;img.src=url});URL.revokeObjectURL(url);showPhotoCrop(img)}catch(err){toast(err.message||'Could not open that picture.')}}});
 
 async function refreshCommunity(){await window.loadCommunity();render()}
 document.addEventListener('submit',async event=>{
