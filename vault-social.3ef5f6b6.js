@@ -207,7 +207,7 @@ window.loadCommunity=async({readOnly=false}={})=>{
   for(const row of views)reelViewCounts.set(row.post_id,Number(row.views));
  }
  const levels=new Map(live.levels.map(profile=>[profile.id,profile.level]));
- people=live.profiles.filter(p=>p.id!==me).map(p=>({id:p.id,name:p.display_name,bio:p.bio,avatar:p.avatar_path,level:levels.get(p.id)??null}));
+ people=live.profiles.filter(p=>p.id!==me).map(p=>({id:p.id,name:p.display_name,bio:p.bio,avatar:p.avatar_path,level:levels.get(p.id)??null,discoverable:p.discoverable===true,createdAt:Date.parse(p.created_at)||0}));
  const mine=live.profiles.find(p=>p.id===me);
  s.name=mine?.display_name||'Member';s.visibility=mine?.discoverable===false?'private':'members';
  if(Array.isArray(live.hiddenHonours))s.hiddenHonours=live.hiddenHonours;
@@ -1122,10 +1122,45 @@ function directoryRow(p){
    <span class="rep-people-status" data-people-status="${id}" role="img" aria-label="Checking online status" title="Checking online status"></span>
   </a>${follow}</li>`;
 }
+// Suggestions reuse the signed-in member's existing RLS-filtered snapshot.
+// At most six cards; no extra directory or private account data is requested.
+function peopleSuggestions(me, profiles, relations, following, posts, stories){
+ const followed=new Set(following), connected=new Set(followed);
+ const visible=new Set(profiles.filter(p=>p.discoverable===true).map(p=>p.id));
+ for(const f of relations)if(f.followed_id===me)connected.add(f.follower_id);
+ const eligible=profiles.filter(p=>p.id!==me&&visible.has(p.id)&&!connected.has(p.id));
+ const eligibleIds=new Set(eligible.map(p=>p.id)), mutual=new Map(), active=new Map();
+ // Count distinct discoverable connections who connect the viewer to a candidate.
+ for(const f of relations){
+  const pairs=[[f.follower_id,f.followed_id],[f.followed_id,f.follower_id]];
+  for(const [bridge,candidate] of pairs){
+   if(!followed.has(bridge)||!visible.has(bridge)||!eligibleIds.has(candidate))continue;
+   if(!mutual.has(candidate))mutual.set(candidate,new Set());
+   mutual.get(candidate).add(bridge);
+  }
+ }
+ for(const item of [...posts,...stories]){
+  if(!eligibleIds.has(item.author)||!Number.isFinite(item.at))continue;
+  active.set(item.author,Math.max(active.get(item.author)||0,item.at));
+ }
+ const compare=(a,b)=>(active.get(b.id)||0)-(active.get(a.id)||0)||
+   (b.createdAt||0)-(a.createdAt||0)||a.name.localeCompare(b.name)||a.id.localeCompare(b.id);
+ const known=eligible.filter(p=>mutual.has(p.id)).sort((a,b)=>mutual.get(b.id).size-mutual.get(a.id).size||compare(a,b)).slice(0,3);
+ const knownIds=new Set(known.map(p=>p.id));
+ const suggested=eligible.filter(p=>!knownIds.has(p.id)).sort(compare).slice(0,6-known.length);
+ return {known,suggested};
+}
+function directorySuggestions(){
+ if(peopleQuery.trim()||hasOwnerDirectory()||!s.joined)return '';
+ const {known,suggested}=peopleSuggestions(community.identity(),people,allFollows,data.following,data.posts,data.stories);
+ if(!known.length&&!suggested.length)return '';
+ const group=(title,items,empty='')=>`<section class="rep-people-suggestion-group"><h3>${title}</h3>${items.length?`<ul class="rep-people-list" aria-label="${title}">${items.map(directoryRow).join('')}</ul>`:`<p class="mini">${empty}</p>`}</section>`;
+ return `${group('People you may know',known,'Follow people to discover shared connections.')}${suggested.length?group('Suggested for you',suggested):''}`;
+}
 function directoryResults(){
  const matches=directoryMatches();
  const empty=peopleQuery.trim()||hasOwnerDirectory()?'No members found.':'No followers or following yet. Search to find new people.';
- return `<ul class="rep-people-list" aria-label="Members">${matches.slice(0,peopleLimit).map(directoryRow).join('')}</ul>
+ return `${directorySuggestions()}<ul class="rep-people-list" aria-label="Members">${matches.slice(0,peopleLimit).map(directoryRow).join('')}</ul>
  ${matches.length?'':`<p class="mini rep-people-empty">${empty}</p>`}
  ${matches.length>peopleLimit?'<button type="button" class="btn-outline rep-people-more" data-people-more>Show more</button>':''}`;
 }
