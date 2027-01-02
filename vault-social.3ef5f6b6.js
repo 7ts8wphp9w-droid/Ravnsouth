@@ -1409,7 +1409,7 @@ function profileView(id='me'){
  const followers=allFollows.filter(f=>f.followed_id===memberId).length;
  const following=allFollows.filter(f=>f.follower_id===memberId).length;
  return wrap(`${own?profileFriendStories():''}
-  <div class="vs-profile-head card">
+  <div class="vs-profile-head card"${own?' data-own-profile':''}>
    ${profilePhotoWithLevel(own?photoButton('vs-large'):portrait(id,'vs-large'),own?level():p.level)}
    <div><div class="eyebrow">${own?'MY PROFILE':'MEMBER'}</div><h2>${esc(p.name)}</h2>
     <p>${esc(p.bio||'A little about your journey belongs here.')}</p>
@@ -1446,6 +1446,7 @@ render=function(){
  if(custom!==null)document.querySelector('main.page').innerHTML=pageBack(shared?.home||backFallback(p))+custom;
  if(shared)document.title='ravnsouth · Shared '+shared.type;
  hydrate();
+ if(p==='/profile'&&document.querySelector('main.page [data-own-profile]'))window.dispatchEvent(new Event('ravn:profile-viewed'));
 };
 window.ravnOpenActivityNotification=async (account,row)=>{
  const valid=id=>typeof id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
