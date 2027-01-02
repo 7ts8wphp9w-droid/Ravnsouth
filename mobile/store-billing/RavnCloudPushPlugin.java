@@ -28,6 +28,11 @@ public final class RavnCloudPushPlugin extends Plugin {
             RavnCloudPushState.bind(getContext(),member,binding,until);call.resolve();
         } catch (Exception ex){call.reject("Push binding unavailable");}
     }
+    @PluginMethod public void status(PluginCall call) {
+        JSObject result=new JSObject();
+        result.put("bound",RavnCloudPushState.reconcile(getContext(),call.getString("member")));
+        call.resolve(result);
+    }
     @PluginMethod public void clear(PluginCall call) {
         RavnCloudPushState.clear(getContext());
         try {FirebaseMessaging.getInstance().setAutoInitEnabled(false);}catch(Exception ignored){}
