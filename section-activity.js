@@ -4,7 +4,7 @@ window.ravnBell=(()=>{
  const sections=['feed','story','reels','tag','reel_challenge','arena','people','profile','wings','wings_response'];
  const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  const safeCount=v=>Math.min(Number.MAX_SAFE_INTEGER,Math.max(0,Math.floor(Number(v)||0)));
- let owner=null,items=[],totals={},unreadTotal=0,flight=null,generation=0,readVersion=0;
+ let owner=null,items=[],totals={},unreadTotal=0,flight=null,generation=0,readVersion=0,profileReadFlight=null;
  const account=()=>{try{return community.identity()}catch{return null}};
  const sectionValid=k=>sections.includes(k);
  function reset(){const id=account(),current=window.ravnMemberReadyAccount===id?id:null;if(current!==owner){owner=current;items=[];totals={};unreadTotal=0;generation++;readVersion++;flight=null}return current}
@@ -54,6 +54,24 @@ window.ravnBell=(()=>{
  const idsFor=(section,target=null)=>rows().filter(x=>x.section===section&&!x.readAt&&(!target||x.targetId===target)).map(x=>x.serverId);
  function markSection(section){return sectionValid(section)?markRead(idsFor(section)):Promise.resolve(false)}
  function markTarget(target,section=null){if(!uuid.test(target))return Promise.resolve(false);return markRead(rows().filter(x=>!x.readAt&&x.targetId===target&&(!section||x.section===section)).map(x=>x.serverId))}
+ // Only acknowledge the authenticated member's own, rendered Profile. Never clear
+ // unrelated sections, other member profiles, hidden tabs or recovery/login screens.
+ function profileVisible(member){
+  return !!member&&window.ravnMemberReadyAccount===member&&account()===member&&
+   !document.hidden&&location.hash.split('?')[0].replace(/\/$/,'')==='#/profile'&&
+   !!document.querySelector('main.page [data-own-profile]')&&!document.querySelector('#new-password-form');
+ }
+ function acknowledgeProfile(){
+  const member=reset(),ticket=generation;
+  if(!profileVisible(member)||profileReadFlight?.ticket===ticket)return;
+  const ids=idsFor('profile');if(!ids.length)return;
+  const request={ticket};profileReadFlight=request;
+  // The existing authenticated read RPC persists only these IDs. A failed read
+  // leaves the badge visible; the next successful activity refresh can retry.
+  void markRead(ids).finally(()=>{if(profileReadFlight===request)profileReadFlight=null});
+ }
+ window.addEventListener('ravn:activity-refreshed',acknowledgeProfile);
+ window.addEventListener('ravn:profile-viewed',()=>{if(profileVisible(reset()))void refresh()});
  function unread(){reset();return unreadTotal}
  window.addEventListener('ravn:bell',paint);
  window.addEventListener('ravn:member-ready',()=>void refresh());window.addEventListener('ravn:member-cleared',()=>{reset();paint()});window.addEventListener('focus',()=>void refresh());window.addEventListener('ravn:route',()=>{paint();void refresh()});document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh()});setInterval(()=>{if(!document.hidden)void refresh()},15000);
