@@ -48,8 +48,7 @@ jobs:
           node tests/people-suggestions.cjs
           node tests/profile-notification-read.cjs
           node tests/wings-private-chat.mjs
-          git show 07b771f0f34c364fc4f8c75e5f86882325cc6984:tests/gateway-verification-unit.cjs > "$RUNNER_TEMP/gateway-test.cjs"
-          (cd www && node "$RUNNER_TEMP/gateway-test.cjs")
+          (cd www && node ../tests/gateway-verification-unit.cjs)
           npm install --no-save --package-lock=false playwright@1.58.2
           npx playwright install --with-deps chromium
           node tests/repbook-messenger-ui.mjs
