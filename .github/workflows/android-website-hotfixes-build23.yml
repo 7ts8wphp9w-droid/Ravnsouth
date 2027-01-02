@@ -1,0 +1,307 @@
+name: Ravnsouth Android 1.0.13 build 23 — All hotfixes, regression, emulator smoke and signed release
+on:
+  push:
+    branches: [android/website-hotfixes-1.0.13-build23]
+    paths: ['mobile/**','native-billing/google-play-service/**','.github/workflows/android-website-hotfixes-build23.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ravnsouth-android-1.0.13-build23
+  cancel-in-progress: true
+jobs:
+  android-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Test purchase binding and safe acknowledgement
+        run: node --test native-billing/google-play-service/*.test.ts
+      - name: Prepare Android only
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          . .venv/bin/activate
+          pip install Pillow==13.0.0
+          npm ci
+          python stage-web.py
+          git show 82bf5fcb9f53be0a7d5b2cd306c4697e82ba3287:tests/ui-patch-v3.cjs > "$RUNNER_TEMP/ui-patch-v3.cjs"
+          node "$RUNNER_TEMP/ui-patch-v3.cjs" www
+          npx cap add android
+          python prepare-store-billing.py
+          for script in www/*.js; do node --check "$script"; done
+          grep -F 'class="rep-tag-fist"' www/vault-social.3ef5f6b6.js
+          grep -F '#vs-dialog.story-player.rep-tag-viewer' www/repbook.1809c2f0.css
+          node --test tests/tag-challenge-expiry-cards.cjs
+          grep -F 'Repbook membership is free.' www/app.js
+          node tests/android-unit.cjs
+          node tests/central-bell-unit.cjs
+          node tests/people-suggestions.cjs
+          node tests/profile-notification-read.cjs
+          node tests/wings-private-chat.mjs
+          git show 07b771f0f34c364fc4f8c75e5f86882325cc6984:tests/gateway-verification-unit.cjs > "$RUNNER_TEMP/gateway-test.cjs"
+          (cd www && node "$RUNNER_TEMP/gateway-test.cjs")
+          npm install --no-save --package-lock=false playwright@1.58.2
+          npx playwright install --with-deps chromium
+          node tests/repbook-messenger-ui.mjs
+          node tests/wings-notification.cjs
+          node tests/activity-notifications.cjs
+          node tests/android-release.cjs
+          git show 82bf5fcb9f53be0a7d5b2cd306c4697e82ba3287:tests/tag-profile-bubbles.cjs > tests/tag-profile-bubbles.cjs
+          git show 82bf5fcb9f53be0a7d5b2cd306c4697e82ba3287:tests/tag-people-bubbles.cjs > tests/tag-people-bubbles.cjs
+          RAVN_WEB_ROOT=./www/ node tests/tag-profile-bubbles.cjs
+          RAVN_WEB_ROOT=./www/ node tests/tag-people-bubbles.cjs
+          npx cap sync android
+          grep -F 'Android packaged Feed glyph' www/ui-patch-v3.css
+          test ! -d ios
+          grep -F 'preflight.optBoolean("ready",false)' android/app/src/main/java/com/ravnsouth/repbook/RavnStoreBillingPlugin.java
+          grep -F 'Google Play payment verified' www/member-billing.js
+          grep -F 'const web=false;' www/member-billing.js
+          grep -F 'versionCode 23' android/app/build.gradle
+          grep -F 'versionName "1.0.13"' android/app/build.gradle
+          grep -F 'android.permission.POST_NOTIFICATIONS' android/app/src/main/AndroidManifest.xml
+          grep -F 'registerPlugin(RavnNotificationsPlugin.class)' android/app/src/main/java/com/ravnsouth/repbook/MainActivity.java
+          for asset in member-billing.js android-notifications.js activity-notifications.js android-safe-area.css android-pull-refresh.js central-bell.js section-counts.css release.js ui-patch-v3.js ui-patch-v3.css repbook-messenger.js repbook.1809c2f0.css member-entrance.js index.html; do
+            cmp "www/$asset" "android/app/src/main/assets/public/$asset"
+          done
+          cmp www/vault-social.3ef5f6b6.js android/app/src/main/assets/public/vault-social.3ef5f6b6.js
+          grep -F "android23-private-chat" android/app/src/main/assets/public/index.html
+          grep -F "function peopleSuggestions(" android/app/src/main/assets/public/vault-social.3ef5f6b6.js
+          grep -F "function acknowledgeProfile()" android/app/src/main/assets/public/central-bell.js
+          grep -F "New private chat" android/app/src/main/assets/public/repbook-messenger.js
+          grep -F 'window.ravnRelease = "1.0.13";' android/app/src/main/assets/public/release.js
+          test ! -d ios
+      - name: Compile separate Android test APK and unsigned AAB
+        working-directory: mobile/android
+        run: |
+          set -euo pipefail
+          export ANDROID_HOME="$RUNNER_TEMP/ravnsouth-android-sdk"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          curl --fail --location --retry 3 https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip -o "$RUNNER_TEMP/android-commandline.zip"
+          echo "5fdcc763663eefb86a5b8879697aa6088b041e70  $RUNNER_TEMP/android-commandline.zip" | sha1sum -c -
+          unzip -q "$RUNNER_TEMP/android-commandline.zip" -d "$RUNNER_TEMP/android-commandline"
+          mv "$RUNNER_TEMP/android-commandline/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses > /dev/null
+          set -o pipefail
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+          ./gradlew --no-daemon :app:assembleDebug :app:bundleRelease
+      - name: Validate output APK and release bundle
+        working-directory: mobile/android
+        run: |
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/ravnsouth-android-sdk"
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          aab=app/build/outputs/bundle/release/app-release.aab
+          "$sdk/build-tools/36.0.0/aapt" dump badging "$apk" > manifest.txt
+          grep -E "^package: name='com.ravnsouth.repbook'.*versionCode='23'.*versionName='1.0.13'" manifest.txt
+          grep -E "^targetSdkVersion:'36'" manifest.txt
+          grep -F "uses-permission: name='com.android.vending.BILLING'" manifest.txt
+          grep -F "uses-permission: name='android.permission.POST_NOTIFICATIONS'" manifest.txt
+          unzip -tq "$aab"
+          unzip -Z1 "$aab" | grep -F 'base/manifest/AndroidManifest.xml'
+          unzip -Z1 "$aab" | grep -E '^base/dex/classes[0-9]*[.]dex$'
+          if unzip -Z1 "$aab" | grep -E '^META-INF/[^/]+[.](RSA|DSA|EC)$'; then echo 'Unexpected signed input'; exit 1; fi
+          test ! -d ../ios
+      - name: Save Android candidate (not for launch)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ravnsouth-Android-1.0.13-build23-UNSIGNED-PREVIEW
+          path: |
+            mobile/android/app/build/outputs/apk/debug/app-debug.apk
+            mobile/android/app/build/outputs/bundle/release/app-release.aab
+            mobile/branding/play-store-icon-512.png
+          if-no-files-found: error
+  smoke:
+    needs: android-only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Download exact tested candidate
+        uses: actions/download-artifact@v4
+        with:
+          name: Ravnsouth-Android-1.0.13-build23-UNSIGNED-PREVIEW
+          path: candidate
+      - name: Verify and select the tested debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$(find candidate -type f -name app-debug.apk)"
+          test -f "$apk"
+          cp "$apk" /tmp/build23.apk
+          unzip -tq /tmp/build23.apk
+          mkdir -p smoke-results
+      - name: Enable Android emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare smoke-test script
+        run: |
+          cat > /tmp/smoke.sh <<'SCRIPT'
+          set -euo pipefail
+          PKG=com.ravnsouth.repbook
+          adb wait-for-device
+          adb shell input keyevent 224
+          adb shell wm dismiss-keyguard
+          adb shell wm size 720x1280
+          adb shell wm density 320
+          adb install /tmp/build23.apk
+          adb shell dumpsys package "$PKG" | grep -E 'versionCode=|versionName=' | tee smoke-results/version.txt
+          grep -q 'versionCode=23' smoke-results/version.txt
+          grep -q 'versionName=1.0.13' smoke-results/version.txt
+          adb logcat -c
+          adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
+          sleep 12
+          adb shell pidof "$PKG" | tee smoke-results/pid.txt
+          adb shell dumpsys activity activities > smoke-results/activities.txt
+          adb logcat -d -s AndroidRuntime:E > smoke-results/crashes.txt
+          adb exec-out screencap -p > smoke-results/initial-launch.png
+          # Capture UI once loaded; dismiss only a system notification permission prompt if present.
+          adb shell uiautomator dump /sdcard/window.xml
+          adb exec-out cat /sdcard/window.xml > smoke-results/ui.xml
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          import re, subprocess
+          root=ET.parse('smoke-results/ui.xml').getroot()
+          for n in root.iter('node'):
+              if n.get('package','')=='com.google.android.permissioncontroller' and n.get('resource-id','').endswith('permission_deny_button'):
+                  x1,y1,x2,y2=map(int,re.findall(r'\d+',n.get('bounds','')))
+                  subprocess.run(['adb','shell','input','tap',str((x1+x2)//2),str((y1+y2)//2)],check=True)
+                  break
+          PY
+          sleep 15
+          adb shell pidof "$PKG"
+          adb shell dumpsys activity activities > smoke-results/activities.txt
+          adb shell uiautomator dump /sdcard/window.xml
+          adb exec-out cat /sdcard/window.xml > smoke-results/ui.xml
+          adb exec-out screencap -p > smoke-results/launch.png
+          adb logcat -d -s AndroidRuntime:E > smoke-results/crashes.txt
+          python3 - <<'PY'
+          import re, xml.etree.ElementTree as ET
+          pkg='com.ravnsouth.repbook'
+          root=ET.parse('smoke-results/ui.xml').getroot()
+          nodes=[n for n in root.iter('node') if n.get('package')==pkg]
+          labels=' '.join((n.get('text','')+' '+n.get('content-desc','')) for n in nodes)
+          print('Visible app UI labels:',labels)
+          assert nodes, 'App does not own a visible UI window'
+          assert re.search(r'ravnsouth|repbook|log\s*in|sign\s*in|sign\s*up|enter\s*site',labels,re.I), 'Expected gateway/login content not accessible'
+          crash=open('smoke-results/crashes.txt').read()
+          assert not re.search(r'Process:\s*com\.ravnsouth\.repbook(?:,|\s)',crash), 'App runtime crash found'
+          print('PASS: exact build 23 installed; correct version; app launch and visible gateway; no runtime crash.')
+          PY
+          SCRIPT
+      - name: Install and launch on Android 35
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 2048 -cores 2
+          script: bash /tmp/smoke.sh
+      - name: Preserve test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build23-android35-smoke-evidence
+          path: smoke-results/
+          retention-days: 7
+  sign-tested:
+    needs: smoke
+    if: github.repository == '7ts8wphp9w-droid/Ravnsouth'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Download only the validated Android-only candidate
+        uses: actions/download-artifact@v4
+        with:
+          name: Ravnsouth-Android-1.0.13-build23-UNSIGNED-PREVIEW
+          path: candidate
+      - name: Validate exact package and unsigned bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$(find candidate -type f -name app-debug.apk)"
+          aab="$(find candidate -type f -name app-release.aab)"
+          test -f "$apk" && test -f "$aab"
+          aapt="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)"
+          test -x "$aapt"
+          "$aapt" dump badging "$apk" > manifest.txt
+          grep -E "^package: name='com.ravnsouth.repbook'.*versionCode='23'.*versionName='1.0.13'" manifest.txt
+          grep -F "targetSdkVersion:'36'" manifest.txt
+          unzip -tq "$aab"
+          unzip -Z1 "$aab" | grep -F 'base/manifest/AndroidManifest.xml'
+          if unzip -Z1 "$aab" | grep -E '^META-INF/[^/]+[.](RSA|DSA|EC)$'; then echo 'Unexpected signed input'; exit 1; fi
+      - name: Check existing upload signing configuration
+        id: credentials
+        shell: bash
+        env:
+          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          ANDROID_UPLOAD_CERT_SHA256: ${{ secrets.ANDROID_UPLOAD_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          signing=['ANDROID_UPLOAD_KEYSTORE_BASE64','ANDROID_UPLOAD_KEYSTORE_PASSWORD','ANDROID_UPLOAD_KEY_ALIAS','ANDROID_UPLOAD_KEY_PASSWORD','ANDROID_UPLOAD_CERT_SHA256']
+          s=all(bool(os.environ.get(k)) for k in signing)
+          print('Upload signing complete: '+('yes' if s else 'no'))
+          with open(os.environ['GITHUB_OUTPUT'],'a') as out:
+              out.write('signable='+str(s).lower()+'\n')
+          PY
+      - name: Require verified upload signing key
+        if: steps.credentials.outputs.signable != 'true'
+        run: exit 1
+      - name: Sign only if the existing owner-provided upload key and expected certificate match
+        if: steps.credentials.outputs.signable == 'true'
+        shell: bash
+        env:
+          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          ANDROID_UPLOAD_CERT_SHA256: ${{ secrets.ANDROID_UPLOAD_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ks="$RUNNER_TEMP/ravnsouth-upload-keystore"
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$ANDROID_UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$ks"
+          expected="$(printf '%s' "$ANDROID_UPLOAD_CERT_SHA256" | tr -d ' :\r\n' | tr '[:lower:]' '[:upper:]')"
+          [[ "$expected" =~ ^[0-9A-F]{64}$ ]]
+          actual="$(keytool -list -v -keystore "$ks" -alias "$ANDROID_UPLOAD_KEY_ALIAS" -storepass:env ANDROID_UPLOAD_KEYSTORE_PASSWORD | sed -n 's/.*SHA256: //p' | tr -d ':\r\n ')"
+          test "$actual" = "$expected"
+          aab="$(find candidate -type f -name app-release.aab)"
+          test -f "$aab"
+          mkdir -p signed
+          jarsigner -keystore "$ks" -storepass:env ANDROID_UPLOAD_KEYSTORE_PASSWORD -keypass:env ANDROID_UPLOAD_KEY_PASSWORD -signedjar signed/Ravnsouth-1.0.13-build23-RELEASE.aab "$aab" "$ANDROID_UPLOAD_KEY_ALIAS"
+          jarsigner -verify signed/Ravnsouth-1.0.13-build23-RELEASE.aab | grep 'jar verified'
+          actual="$(keytool -printcert -jarfile signed/Ravnsouth-1.0.13-build23-RELEASE.aab | sed -n 's/.*SHA256: //p' | tr -d ':\r\n ')"
+          test "$actual" = "$expected"
+          echo 'Signed with the verified upload certificate. Validated Android release candidate.'
+      - name: Preserve signed release candidate
+        if: steps.credentials.outputs.signable == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ravnsouth-Android-1.0.13-build23-signed-RELEASE
+          path: signed/*.aab
+          if-no-files-found: error
