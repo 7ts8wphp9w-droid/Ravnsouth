@@ -67,11 +67,15 @@ assert.equal(await page.locator('[data-dm-list] [data-dm="open"]').count(),2);
 // Explicit group creation and group-only add members remain available.
 await page.getByRole('button',{name:'Create group',exact:true}).click();
 await page.getByRole('textbox',{name:'Group name'}).fill('Gym group');
-await page.getByRole('button',{name:'Training Partner',exact:true}).click();
+const groupPartner=page.locator('dialog [data-person="'+b+'"]');
+assert.match(await groupPartner.innerText(),/Training Partner/);
+await groupPartner.click();
 await page.getByRole('button',{name:'Create group (1)',exact:true}).click();
 await page.locator('.dm-chat-title strong').getByText('Gym group',{exact:true}).waitFor();
 await page.getByRole('button',{name:'Add members',exact:true}).click();
-await page.getByRole('button',{name:'New Member',exact:true}).click();
+const inviteMember=page.locator('dialog [data-person="'+c+'"]');
+assert.match(await inviteMember.innerText(),/New Member/);
+await inviteMember.click();
 await page.getByRole('button',{name:'Invite members (1)',exact:true}).click();
 await page.getByText('Invited members must accept before joining.',{exact:true}).waitFor();
 assert(await page.evaluate(()=>state.ops.includes('create_group')&&state.ops.includes('invite_many')));
