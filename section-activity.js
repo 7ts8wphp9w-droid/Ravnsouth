@@ -74,7 +74,7 @@ window.ravnBell=(()=>{
  window.addEventListener('ravn:profile-viewed',()=>{if(profileVisible(reset()))void refresh()});
  function unread(){reset();return unreadTotal}
  window.addEventListener('ravn:bell',paint);
- window.addEventListener('ravn:member-ready',()=>void refresh());window.addEventListener('ravn:member-cleared',()=>{reset();paint()});window.addEventListener('focus',()=>void refresh());window.addEventListener('ravn:route',()=>{paint();void refresh()});document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh()});setInterval(()=>{if(!document.hidden)void refresh()},15000);
+ window.addEventListener('ravn:member-ready',()=>void refresh());window.addEventListener('ravn:member-cleared',()=>{reset();paint()});window.addEventListener('focus',()=>void refresh());window.addEventListener('pageshow',()=>{if(!document.hidden)void refresh()});window.addEventListener('online',()=>{if(!document.hidden)void refresh()});window.addEventListener('ravn:route',()=>{paint();void refresh()});document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh()});setInterval(()=>{if(!document.hidden)void refresh()},8000);
  return {refresh,rows,markRead,unread,count,badge,paint,markSection,markTarget,idsFor,display};
 })();
 

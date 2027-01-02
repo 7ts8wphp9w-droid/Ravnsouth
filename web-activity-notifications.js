@@ -4,7 +4,7 @@ window.ravnWebActivity=(()=>{
  const valid=x=>typeof x==='string'&&uuid.test(x);
  const account=()=>{try{return community.identity()}catch{return null}};
  const active=id=>!!id&&window.ravnMemberReadyAccount===id&&account()===id&&!document.querySelector('#new-password-form');
- let pending=null,processing=false,retry=false,member=null,seen=null,alertEnabled=false,dialog=null;
+ let pending=null,processing=false,retry=false,member=null,seen=null,dialog=null,foreground=null,deliveryEpoch=0,audioPrimed=false;
  const sectionNames={feed:'Feed and Stories',story:'Stories',reels:'Reels',arena:'Arena',tag:'Tag Challenge',reel_challenge:'Reel Challenge',people:'People',profile:'Profile',wings:'Wings',wings_response:'Wings'};
  const sections=section=>section==='feed'?['feed','story']:section==='arena'?['arena','tag','reel_challenge']:section==='wings'?['wings','wings_response']:[section];
  const unavailable=()=>toast('This notification is no longer available.');
@@ -44,24 +44,49 @@ window.ravnWebActivity=(()=>{
   }catch{/* Leave the member's current screen and unread state unchanged on errors. */}
   finally{processing=false;if(retry){retry=false;void drain()}}
  }
+ function closeForeground(){if(foreground){foreground.remove();foreground=null}}
+ function resetDelivery(){closeForeground();member=null;seen=null;deliveryEpoch++;audioPrimed=false}
+ function showForeground(user,rows,current){
+  if(!current()||document.hidden||!rows.length)return;
+  closeForeground();
+  const row=rows[0],b=document.createElement('button');
+  b.type='button';b.className='toast ravn-foreground-alert';
+  b.textContent=rows.length===1?'New activity in '+(sectionNames[row.section]||'Repbook')+' · Tap to open':rows.length+' new activities · Tap to open latest';
+  b.setAttribute('aria-label',b.textContent);b.style.textAlign='left';
+  b.addEventListener('click',()=>{if(!current())return;closeForeground();receive(user,row.serverId)},{once:true});
+  foreground=b;document.body.appendChild(b);
+  setTimeout(()=>{if(foreground===b)closeForeground()},8000);
+ }
  async function observe(){
   const user=account();
-  if(user!==member){member=user;seen=null;alertEnabled=false}
-  if(!active(user)||!window.ravnDeviceNotificationsEnabled?.()){seen=null;alertEnabled=false;return}
-  const rows=window.ravnBell.rows();
-  const latest=new Set(rows.map(r=>r.serverId));
-  const fresh=alertEnabled&&seen?rows.filter(r=>!r.readAt&&valid(r.serverId)&&!seen.has(r.serverId)):[];
-  seen=latest;alertEnabled=true;
+  if(!active(user)){resetDelivery();return}
+  if(user!==member){resetDelivery();member=user}
+  const ticket=deliveryEpoch,current=()=>ticket===deliveryEpoch&&member===user&&active(user);
+  const rows=window.ravnBell.rows().filter(r=>valid(r.serverId));
+  // Establish the first successful authenticated snapshot without replaying
+  // historical notifications. OS permission must not gate foreground alerts.
+  const fresh=seen?rows.filter(r=>!r.readAt&&!seen.has(r.serverId)):[];
+  if(!seen)seen=new Set();
+  for(const row of rows)seen.add(row.serverId);
   if(!fresh.length)return;
-  try{
-   const worker=await navigator.serviceWorker.getRegistration();
-   if(!worker?.active||!active(user)||!window.ravnDeviceNotificationsEnabled())return;
-   for(const row of fresh){
-    if(!active(user)||!window.ravnDeviceNotificationsEnabled())break;
-    await worker.showNotification('Ravnsouth',{body:'New activity in '+(sectionNames[row.section]||'Repbook')+'. Tap to open.',tag:'ravn-activity-'+row.serverId,data:{member:user,activity:row.serverId}});
+  const stillUnread=row=>current()&&window.ravnBell.rows().some(x=>x.serverId===row.serverId&&!x.readAt);
+  const fallback=[];
+  let worker=null;
+  try{if(window.ravnDeviceNotificationsEnabled?.())worker=await navigator.serviceWorker?.getRegistration()}catch{}
+  if(!current())return;
+  for(const row of fresh){
+   if(!stillUnread(row))continue;
+   if(worker?.active&&window.ravnDeviceNotificationsEnabled?.()){
+    try{
+     await worker.showNotification('Ravnsouth',{body:'New activity in '+(sectionNames[row.section]||'Repbook')+'. Tap to open.',tag:'ravn-activity-'+row.serverId,data:{member:user,activity:row.serverId}});
+     continue;
+    }catch{/* Permission or service worker can fail; show the in-page alert. */}
    }
-   if(!document.hidden)try{repbookSounds.bell()}catch{}
-  }catch{/* The section counters remain usable if browser notifications are disabled. */}
+   fallback.push(row);
+  }
+  if(!current())return;
+  showForeground(user,fallback.filter(stillUnread),current);
+  if(!document.hidden)try{repbookSounds.bell()}catch{}
  }
  function closeList(){if(dialog){const d=dialog;dialog=null;d.remove();}}
  async function showSection(section,target){
@@ -95,8 +120,11 @@ window.ravnWebActivity=(()=>{
   if(!badge)return;event.preventDefault();event.stopImmediatePropagation();void showSection(badge.dataset.ravnCount,badge.dataset.ravnTarget||null);
  },true);
  window.addEventListener('ravn:activity-refreshed',observe);
- window.addEventListener('ravn:member-ready',()=>{seen=null;alertEnabled=false;void drain()});
- window.addEventListener('ravn:member-cleared',()=>{closeList();seen=null;alertEnabled=false});
+ window.addEventListener('ravn:member-ready',()=>{resetDelivery();void drain()});
+ window.addEventListener('ravn:member-cleared',()=>{closeList();resetDelivery()});
+ // The website can play its existing incoming chime after a genuine user
+ // gesture; ordinary Safari tabs do not need OS notification permission.
+ document.addEventListener('click',()=>{if(!audioPrimed&&active(account())){audioPrimed=true;try{repbookSounds.unlock()}catch{}}},true);
  window.addEventListener('focus',()=>void drain());
  window.addEventListener('pageshow',()=>void drain());
  window.addEventListener('hashchange',()=>{captureHash();void drain()});

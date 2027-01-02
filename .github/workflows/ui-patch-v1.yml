@@ -4,7 +4,7 @@ on:
     branches: [web/ui-patch-v1, web/ui-patch-v2, web/ui-patch-v3]
   pull_request:
     branches: [main]
-    paths: ['ui-patch-v1.*','ui-patch-v2.*','ui-patch-v3.*','tests/ui-patch-v3.cjs','tests/ui-comprehensive-layout.cjs','tests/ui-patch-v2.cjs','tests/ui-appearance-layout.cjs','repbook.1809c2f0.css','index.html','tests/ui-patch-v1.cjs','tests/tag-challenge-layout.cjs']
+    paths: ['ui-patch-v1.*','ui-patch-v2.*','ui-patch-v3.*','tests/ui-patch-v3.cjs','tests/ui-comprehensive-layout.cjs','tests/ui-patch-v2.cjs','tests/ui-appearance-layout.cjs','repbook.1809c2f0.css','index.html','tests/ui-patch-v1.cjs','tests/tag-challenge-layout.cjs','section-activity.js','web-activity-notifications.js','tests/web-foreground-notifications.cjs','tests/profile-notification-read.cjs']
 permissions:
   contents: read
 jobs:
@@ -21,6 +21,8 @@ jobs:
           node --check ui-patch-v2.js
           node --check ui-patch-v3.js
           node --test tests/ui-patch-v1.cjs tests/ui-patch-v2.cjs tests/ui-patch-v3.cjs
+          node tests/profile-notification-read.cjs
+          node tests/web-foreground-notifications.cjs
           npm install --no-save --package-lock=false playwright@1.58.2
           npx playwright install --with-deps chromium
           node tests/tag-challenge-layout.cjs
