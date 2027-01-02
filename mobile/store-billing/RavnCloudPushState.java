@@ -27,6 +27,13 @@ final class RavnCloudPushState {
             prefs(c).getLong("until", 0) > System.currentTimeMillis() / 1000 &&
             uuid(prefs(c).getString("binding", ""));
     }
+    static synchronized boolean reconcile(Context c, String member) {
+        if (!bound(c, member) || !allowed(c)) {
+            if (!prefs(c).getString("binding", "").isEmpty()) clear(c);
+            return false;
+        }
+        return true;
+    }
     static synchronized void bind(Context c, String member, String binding, long until) {
         if (!uuid(member) || !uuid(binding) || until <= System.currentTimeMillis()/1000) throw new IllegalArgumentException();
         SharedPreferences p = prefs(c);
