@@ -884,3 +884,8 @@ html[data-ravn-tag-glass="soft"] #vs-dialog.rep-tag-viewer .rep-tag-fist {
 #rep-tag-screen .vs-tag-picker .rep-tag-picker-name{flex:1;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;color:#eee8f3;font-size:14px;line-height:1.15;font-weight:600}
 #rep-tag-screen .vs-tag-picker .rep-tag-picker-level{flex:0 0 auto;min-width:0;margin-left:auto;color:#f3e0ff;font-size:14px;line-height:1.2;font-weight:700;letter-spacing:.02em;white-space:nowrap;text-align:right}
 #rep-tag-screen .vs-tag-picker label[data-member-option]:has(>input:focus-visible){outline:2px solid #dfb9f2;outline-offset:1px}
+
+/* People recommendations: reuse the existing glass profile pills. */
+.rep-people-directory .rep-people-suggestion-group{margin:20px 0 24px;min-width:0;}
+.rep-people-directory .rep-people-suggestion-group h3{font-size:18px;line-height:1.3;margin:0 0 12px;color:#f1eaf4;}
+.rep-people-directory .rep-people-suggestion-group .mini{margin:0;color:#b5a5bd;}
